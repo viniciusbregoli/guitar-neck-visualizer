@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f4">
+  <title>Fretline | Guitar visualizer</title>
+  <link rel="icon" href="/assets/pick.svg">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="/assets/pick.svg" alt="" width="36" height="38">Fretline</div>
+    <div class="actions">
+      <button id="connect" class="primary"><i data-icon="waveform"></i><span>Connect input</span></button>
+      <div class="divider"></div>
+      <button id="help" class="plain" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><i data-icon="keyboard"></i></button>
+      <button id="settings" class="plain" aria-label="Settings" title="Settings (S)"><i data-icon="settings"></i></button>
+    </div>
+  </header>
+  <main>
+    <section class="stage" aria-label="Guitar">
+      <div class="row upper">
+        <div class="group views">
+          <button id="full" aria-pressed="true"><i data-icon="cube"></i>Full guitar</button>
+          <button id="neck" aria-pressed="false"><i data-icon="layout-columns"></i>Fretboard</button>
+        </div>
+        <label class="tuning"><i data-icon="adjustments"></i><span id="tuning-name">E Standard</span><i data-icon="chevron-down"></i><select id="tuning" aria-label="Tuning"></select></label>
+      </div>
+      <div id="scene" role="img" aria-label="3D black and white electric guitar. Use arrow keys to rotate and plus or minus to zoom.">
+        <div id="active-string" hidden></div>
+        <div id="marker" hidden><span id="label"></span></div>
+      </div>
+      <div class="row lower">
+        <button id="demo" class="surface" title="Play or pause demo (D)"><i data-icon="player-play"></i><span>Play demo</span></button>
+        <div id="signal" hidden><span id="meter"></span><span id="level"></span></div>
+        <div class="hint"><i data-icon="hand-move"></i>Drag to rotate<b></b><i data-icon="mouse"></i>Scroll to zoom</div>
+        <div class="group zoom">
+          <button id="minus" title="Zoom out (-)" aria-label="Zoom out"><i data-icon="minus"></i></button>
+          <button id="plus" title="Zoom in (+)" aria-label="Zoom in"><i data-icon="plus"></i></button>
+          <div class="divider"></div>
+          <button id="reset" title="Reset view (R)" aria-label="Reset view"><i data-icon="rotate-2"></i></button>
+          <button id="expand" title="Expand (F)" aria-label="Expand"><i data-icon="maximize"></i></button>
+        </div>
+      </div>
+    </section>
+    <section class="readout" aria-label="Note monitor">
+      <div class="metric current"><h2>Note <span id="mode">Demo</span></h2><div id="note" class="value"></div></div>
+      <div class="metric"><h2>String</h2><div class="value" id="string"></div></div>
+      <div class="metric"><h2>Fret</h2><div class="value" id="fret"></div></div>
+      <div class="metric pitch"><h2>Pitch <span id="cents"></span></h2><div id="gauge"><div id="needle"></div></div><div id="frequency"></div></div>
+      <div class="metric history"><h2>Recent notes <button class="plain" id="clear" title="Clear recent notes (C)" aria-label="Clear recent notes"><i data-icon="trash"></i></button></h2><div id="recent"></div></div>
+    </section>
+    <div id="status" role="status"></div>
+  </main>
+  <dialog id="dialog" aria-labelledby="title">
+    <div class="row"><h1 id="title"></h1><button class="plain" id="close" aria-label="Close"><i data-icon="x"></i></button></div>
+    <div id="content"></div>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

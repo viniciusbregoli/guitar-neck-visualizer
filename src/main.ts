@@ -1,0 +1,442 @@
+import { AudioInput, pluck } from './audio.ts'
+import { createView } from './view.ts'
+import { Tracker, positions, pitch, frets, hz, nameOf, octave, tunings, type Position } from './music.ts'
+
+const get = (id: string) => document.getElementById(id)!
+const icons = import.meta.glob<string>(
+  [
+    '/node_modules/@tabler/icons/icons/outline/{waveform,keyboard,settings,cube,layout-columns,adjustments,chevron-down,hand-move,mouse,plus,minus,rotate-2,maximize,arrows-minimize,trash,x}.svg',
+    '/node_modules/@tabler/icons/icons/filled/{player-play,player-pause}.svg',
+  ],
+  { eager: true, query: '?raw', import: 'default' },
+)
+function icon(name: string) {
+  return Object.entries(icons).find(([file]) => file.endsWith('/' + name + '.svg'))?.[1] || ''
+}
+document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => (el.innerHTML = icon(el.dataset.icon!)))
+
+let tuning = tunings['E Standard']
+const view = createView(get('scene'), (p) => audition(p))
+const riff: Position[] = [
+  [2, 5],
+  [3, 4],
+  [3, 7],
+  [4, 5],
+  [4, 8],
+  [4, 5],
+  [3, 7],
+  [3, 4],
+].map(([index, fret]) => ({ index, fret }))
+let cursor = 4
+const history: number[] = []
+function midiAt(p: Position) {
+  return tuning[p.index] + p.fret
+}
+function showHistory() {
+  get('recent').innerHTML = Array.from({ length: 5 }, (_, i) => {
+    const n = history[i]
+    return (
+      '<span class="chip' +
+      (n && i === history.length - 1 ? ' latest' : '') +
+      '">' +
+      (n ? nameOf(n) + '<small>' + octave(n) + '</small>' : '') +
+      '</span>'
+    )
+  }).join('')
+}
+function render(p?: Position, midi?: number, frequency?: number) {
+  const n = midi ? nameOf(midi) : ''
+  get('note').innerHTML = midi ? n + '<small>' + octave(midi) + '</small>' : '-'
+  get('string').innerHTML = p ? 6 - p.index + '<small>' + nameOf(tuning[p.index]) + '</small>' : '-'
+  get('fret').textContent = p ? String(p.fret) : '-'
+  view.mark(p, midi ? n + octave(midi) : '')
+  updatePitch(midi, frequency)
+}
+function updatePitch(midi?: number, frequency?: number) {
+  get('frequency').textContent = frequency ? frequency.toFixed(1) + ' Hz' : '- Hz'
+  const cents = frequency && midi ? Math.round(1200 * Math.log2(frequency / hz(midi))) : 0
+  get('cents').textContent = midi ? (cents > 0 ? '+' : '') + cents + ' ct' : ''
+  get('needle').hidden = !midi
+  get('needle').style.left = 50 + cents + '%'
+}
+function remember(midi: number) {
+  history.push(midi)
+  if (history.length > 5) history.shift()
+  showHistory()
+}
+function clear() {
+  history.length = 0
+  showHistory()
+}
+
+let input: AudioInput | undefined
+let context: AudioContext | undefined
+let timer: number | undefined
+let selected = riff[cursor]
+let lock = -1,
+  gate = -52
+let tracker = new Tracker()
+let previous: Position | undefined
+let connecting = false
+
+function audio() {
+  context ??= new AudioContext({ latencyHint: 'interactive' })
+  if (context.state === 'suspended') void context.resume()
+  return context
+}
+function preview(p: Position, sound = false) {
+  selected = p
+  const midi = midiAt(p)
+  remember(midi)
+  render(p, midi, hz(midi))
+  if (sound) pluck(audio(), hz(midi))
+}
+function demoButton(playing: boolean) {
+  get('demo').innerHTML =
+    '<i>' + icon(playing ? 'player-pause' : 'player-play') + '</i>' + (playing ? 'Pause demo' : 'Play demo')
+}
+function stopDemo() {
+  clearInterval(timer)
+  timer = undefined
+  demoButton(false)
+}
+function audition(p: Position) {
+  if (input) return
+  stopDemo()
+  preview(p, true)
+}
+function toggleDemo() {
+  if (input || connecting) return
+  if (timer) return stopDemo()
+  demoButton(true)
+  function step() {
+    cursor = (cursor + 1) % riff.length
+    preview(riff[cursor], true)
+  }
+  step()
+  timer = window.setInterval(step, 680)
+}
+riff.slice(0, cursor + 1).forEach((p) => preview(p))
+
+const dialog = get('dialog') as HTMLDialogElement
+const content = get('content')
+function open(title: string, body: string) {
+  get('title').textContent = title
+  content.innerHTML = body
+  dialog.showModal()
+  const first = content.querySelector<HTMLElement>('input, select, button')
+  ;(first ?? get('close')).focus()
+}
+get('close').onclick = () => dialog.close()
+dialog.onclick = (e) => {
+  if (e.target === dialog && !dialog.matches(':hover')) dialog.close()
+}
+
+const tuningSelect = get('tuning') as HTMLSelectElement
+for (const name of Object.keys(tunings)) tuningSelect.add(new Option(name, name))
+tuningSelect.onchange = () => {
+  const name = tuningSelect.value as keyof typeof tunings
+  tuning = tunings[name]
+  get('tuning-name').textContent = name
+  clear()
+  if (input) resetTracking()
+  else preview(selected)
+}
+function setView(neck: boolean) {
+  get('full').setAttribute('aria-pressed', String(!neck))
+  get('neck').setAttribute('aria-pressed', String(neck))
+  view.reset(neck)
+}
+function expand() {
+  const expanded = document.body.classList.toggle('expanded')
+  const button = get('expand')
+  button.innerHTML = icon(expanded ? 'arrows-minimize' : 'maximize')
+  button.title = (expanded ? 'Exit expanded view' : 'Expand') + ' (F)'
+  button.setAttribute('aria-label', button.title)
+}
+
+function waiting() {
+  get('status').textContent =
+    lock < 0
+      ? 'Listening for a single note. Auto estimates the string and fret.'
+      : 'Listening on string ' + (6 - lock) + '.'
+}
+function resetTracking() {
+  previous = undefined
+  tracker = new Tracker()
+  render()
+  waiting()
+}
+function chooseString(index: number) {
+  lock = index
+  if (input) resetTracking()
+}
+function onFrame(frequency: number | null, level: number, time: number) {
+  get('meter').style.setProperty('--level', Math.max(0, Math.min(100, (level + 72) / 0.72)) + '%')
+  get('level').textContent = Math.round(level) + ' dB'
+  const last = tracker.current
+  tracker.update(frequency, time)
+  const midi = tracker.current
+  if (!midi) {
+    if (last) {
+      render()
+      waiting()
+    }
+    return
+  }
+  if (!frequency || Math.round(pitch(frequency)) !== midi) return
+  if (midi === last) return updatePitch(midi, frequency)
+  remember(midi)
+  const options = positions(midi, tuning, lock, previous)
+  previous = options[0]
+  const others = options.slice(1).map((p) => 'string ' + (6 - p.index) + ', fret ' + p.fret)
+  get('status').textContent = !previous
+    ? 'Outside the range of ' + (lock < 0 ? 'this tuning.' : 'string ' + (6 - lock) + '.')
+    : others.length
+      ? 'Estimated position. Also playable on ' + others.join(' · ')
+      : lock < 0
+        ? 'One position in this tuning.'
+        : 'Locked to string ' + (6 - lock) + '.'
+  render(previous, midi, frequency)
+}
+
+function updateMode() {
+  get('connect').querySelector('span')!.textContent = input ? 'Disconnect' : 'Connect input'
+  get('mode').textContent = input ? 'Live' : 'Demo'
+  get('demo').hidden = !!input
+  get('signal').hidden = !input
+}
+function disconnect() {
+  input?.stop()
+  input = undefined
+  clear()
+  render()
+  get('status').textContent = ''
+  updateMode()
+}
+
+async function connect(deviceId?: string) {
+  if (connecting) return
+  stopDemo()
+  connecting = true
+  const button = get('connect') as HTMLButtonElement
+  button.disabled = true
+  button.querySelector('span')!.textContent = 'Connecting...'
+  let stream: MediaStream | undefined
+  try {
+    const ctx = audio()
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        echoCancellation: false,
+        autoGainControl: false,
+        noiseSuppression: false,
+        channelCount: { ideal: 2 },
+      },
+    })
+    const next = new AudioInput(ctx, stream)
+    next.gate = gate
+    input?.stop()
+    input = next
+    stream.getAudioTracks()[0].onended = () => {
+      if (input === next) {
+        disconnect()
+        get('status').textContent = 'Audio input lost. Reconnect your interface and try again.'
+        dialog.close()
+      }
+    }
+    clear()
+    resetTracking()
+    input.listen(onFrame)
+    await settings()
+  } catch (error) {
+    if (stream !== input?.stream) stream?.getTracks().forEach((t) => t.stop())
+    const denied = error instanceof DOMException && error.name === 'NotAllowedError'
+    open(
+      'Audio input unavailable',
+      '<p>' +
+        (denied
+          ? 'Allow microphone access in your browser and system settings, then try again.'
+          : 'Check that your interface is connected and available. Open the app on localhost or HTTPS in a browser with audio input support.') +
+        '</p><button id="retry" class="primary">Try again</button>',
+    )
+    get('retry').onclick = () => {
+      dialog.close()
+      void connect(deviceId)
+    }
+  } finally {
+    connecting = false
+    button.disabled = false
+    updateMode()
+  }
+}
+
+async function settings() {
+  const active = input
+  const devices = active ? await navigator.mediaDevices.enumerateDevices().catch(() => []) : []
+  if (input !== active) return
+  open(
+    'Input settings',
+    (active
+      ? '<label>Audio interface<select id="device"></select></label><label>Input channel<select id="channel"></select></label>'
+      : '<p>Connect your input to choose an audio interface and channel. Your audio stays in this browser.</p>') +
+      '<label>String detection<select id="lock"></select></label>' +
+      '<p>Play one note at a time. Auto estimates the position from nearby notes. Choose a string to calculate the fret from pitch.</p>' +
+      '<label><span>Noise gate <output id="threshold"></output></span><input id="gate" type="range" min="-75" max="-20" value="' +
+      gate +
+      '"></label>' +
+      '<button class="primary" id="done">Done</button>',
+  )
+  if (active) {
+    const device = get('device') as HTMLSelectElement
+    const track = active.stream.getAudioTracks()[0]
+    for (const item of devices.filter((d) => d.kind === 'audioinput')) {
+      device.add(new Option(item.label || 'Input ' + (device.length + 1), item.deviceId))
+    }
+    const id = track.getSettings().deviceId || ''
+    if (![...device.options].some((o) => o.value === id))
+      device.add(new Option(track.label || 'Default input', id))
+    device.value = id
+    device.onchange = () => {
+      dialog.close()
+      void connect(device.value)
+    }
+    const channel = get('channel') as HTMLSelectElement
+    channel.add(new Option('Auto (strongest signal)', '-1'))
+    for (let i = 0; i < active.count; i++) channel.add(new Option('Channel ' + (i + 1), String(i)))
+    channel.value = String(active.channel)
+    channel.onchange = () => {
+      active.channel = Number(channel.value)
+      resetTracking()
+    }
+  }
+  const strings = get('lock') as HTMLSelectElement
+  strings.add(new Option('Auto (estimated position)', '-1'))
+  tuning.forEach((n, i) =>
+    strings.add(new Option('String ' + (6 - i) + ' (' + nameOf(n) + octave(n) + ')', String(i))),
+  )
+  strings.value = String(lock)
+  strings.onchange = () => chooseString(Number(strings.value))
+  const slider = get('gate') as HTMLInputElement
+  function threshold() {
+    gate = Number(slider.value)
+    if (input) input.gate = gate
+    get('threshold').textContent = gate + ' dB'
+  }
+  slider.oninput = threshold
+  threshold()
+  get('done').onclick = () => dialog.close()
+}
+
+function stepPosition(dx: number, dy: number) {
+  audition({
+    index: Math.max(0, Math.min(5, selected.index + dy)),
+    fret: Math.max(0, Math.min(frets, selected.fret + dx)),
+  })
+}
+const actions = [
+  {
+    id: 'connect',
+    key: 'i',
+    name: 'Connect or disconnect input',
+    run: () => (input ? disconnect() : void connect()),
+  },
+  { id: 'demo', key: 'd', name: 'Play or pause demo', run: toggleDemo },
+  { id: 'full', key: 'g', name: 'Full guitar', run: () => setView(false) },
+  { id: 'neck', key: 'n', name: 'Fretboard', run: () => setView(true) },
+  { id: 'expand', key: 'f', name: 'Toggle expanded view', run: expand },
+  { id: 'reset', key: 'r', name: 'Reset view', run: () => view.reset() },
+  { id: 'plus', key: '+', name: 'Zoom in', run: () => view.magnify(1) },
+  { id: 'minus', key: '-', name: 'Zoom out', run: () => view.magnify(-1) },
+  { id: 'clear', key: 'c', name: 'Clear recent notes', run: clear },
+  { id: 'settings', key: 's', name: 'Input settings', run: settings },
+  { id: 'help', key: '?', name: 'Keyboard shortcuts', run: help },
+]
+function help() {
+  const rows = actions.map((a) => [a.name, a.key.toUpperCase()])
+  rows.push(['Lock a string while live', '1 to 6'], ['Auto position while live', '0'])
+  rows.push(
+    ['Command palette', 'Cmd / Ctrl + K'],
+    ['Rotate guitar', 'Arrows'],
+    ['Pick a note in demo', 'Shift + arrows'],
+    ['Close or reset', 'Esc'],
+  )
+  open(
+    'Keyboard shortcuts',
+    rows.map(([name, key]) => '<div class="row">' + name + '<kbd>' + key + '</kbd></div>').join(''),
+  )
+}
+function commands() {
+  open(
+    'Commands',
+    '<input type="search" aria-label="Search commands" placeholder="Search commands"><div id="results"></div>',
+  )
+  const search = content.querySelector('input')!
+  const results = get('results')
+  function filter() {
+    results.replaceChildren()
+    for (const action of actions) {
+      if (action.id === 'demo' && input) continue
+      if (!action.name.toLowerCase().includes(search.value.toLowerCase())) continue
+      const button = document.createElement('button')
+      button.className = 'command'
+      button.innerHTML = action.name + '<kbd>' + action.key.toUpperCase() + '</kbd>'
+      button.onclick = () => {
+        dialog.close()
+        action.run()
+      }
+      results.append(button)
+    }
+    if (!results.childElementCount) results.textContent = 'No matching commands'
+  }
+  search.oninput = filter
+  search.onkeydown = (e) => {
+    const first = results.querySelector('button')
+    if (e.key === 'Enter') first?.click()
+    if (e.key === 'ArrowDown') first?.focus()
+  }
+  filter()
+}
+for (const action of actions) get(action.id).onclick = action.run
+document.addEventListener('keydown', (e) => {
+  if (
+    dialog.open ||
+    e.altKey ||
+    (e.target instanceof HTMLElement && e.target.matches('input,textarea,select,[contenteditable]'))
+  )
+    return
+  const key = e.key.toLowerCase()
+  if (e.metaKey || e.ctrlKey) {
+    if (key === 'k') {
+      e.preventDefault()
+      commands()
+    }
+    return
+  }
+  if (key === 'escape') {
+    if (document.body.classList.contains('expanded')) expand()
+    else view.reset()
+    return
+  }
+  if (input && /^[0-6]$/.test(key)) {
+    chooseString(key === '0' ? -1 : 6 - Number(key))
+    return
+  }
+  if (key.startsWith('arrow')) {
+    e.preventDefault()
+    const dx = Number(key === 'arrowright') - Number(key === 'arrowleft')
+    const dy = Number(key === 'arrowdown') - Number(key === 'arrowup')
+    if (e.shiftKey) stepPosition(dx, dy)
+    else view.rotate(dx * 0.12, dy * 0.12)
+    return
+  }
+  const action = actions.find((a) => a.key === (key === '=' ? '+' : key))
+  if (action && !e.repeat) {
+    e.preventDefault()
+    action.run()
+  }
+})
+window.addEventListener('pagehide', () => {
+  stopDemo()
+  if (input) disconnect()
+})
