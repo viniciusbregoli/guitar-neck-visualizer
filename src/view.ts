@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { makeGuitar, studio } from './guitar.ts'
-import { centerX, fretX, frets, stringY, type Position } from './music.ts'
+import { centerX, fretX, frets, spacing, stringY, type Position } from './music.ts'
 
 export function createView(host: HTMLElement, onPick: (position: Position) => void) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true })
@@ -27,9 +27,10 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   fill.position.set(45,-35,25)
   scene.add(pivot,key,fill)
 
-  let neck = false, zoom = 1, tilt = 0, turn = 0, offset = 0
+  let neck = false, zoom = 1, tilt = 0, turn = 0
   let width = 0, height = 0, unit = 1
   const marker = host.querySelector<HTMLElement>('#marker')!
+  const highlight = host.querySelector<HTMLElement>('#active-string')!
   const label = host.querySelector<HTMLElement>('#label')!
   let active: Position | undefined
   const ticks = [3,5,7,9,12,15,17,19,21].map(fret => {
@@ -45,20 +46,31 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   }
   function overlay() {
     marker.hidden = !active
+    highlight.hidden = !active
     if (!active) return
+    const end = fretX(frets)
+    const start = project(0,stringY(active.index,0),1.29)
+    const finish = project(end,stringY(active.index,end),1.22)
+    const dx = finish.x-start.x, dy = finish.y-start.y
+    highlight.style.left = start.x+'px'
+    highlight.style.top = start.y+'px'
+    highlight.style.width = Math.hypot(dx,dy)+'px'
+    highlight.style.transform = 'rotate('+Math.atan2(dy,dx)+'rad)'
     const x = centerX(active.fret)
     const point = project(x,stringY(active.index,x),1.28)
     marker.style.left = point.x + 'px'
     marker.style.top = point.y + 'px'
     const top = project(x,3,1).y
-    marker.style.setProperty('--stem', Math.max(34, Math.min(point.y-43, point.y-top+42))+'px')
+    marker.style.setProperty('--stem', Math.max(24, Math.min(point.y-53, point.y-top+42))+'px')
     label.textContent = marker.dataset.note || ''
   }
   function draw() {
-    width = host.clientWidth
-    height = host.clientHeight
-    if (!width || !height) return
-    renderer.setSize(width,height)
+    if (width !== host.clientWidth || height !== host.clientHeight) {
+      width = host.clientWidth
+      height = host.clientHeight
+      if (!width || !height) return
+      renderer.setSize(width,height)
+    }
     const compact = width < 680
     const angle = neck ? 0 : compact ? -0.37 : -0.115
     unit = Math.min(width / (neck ? 54 : 109), height / (neck ? 16 : compact ? 70 : 45)) * zoom
@@ -68,8 +80,12 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
     camera.bottom = -camera.top
     camera.updateProjectionMatrix()
     pivot.rotation.set(tilt + (neck ? 0 : -0.23),turn + (neck ? 0 : -0.12),angle,'ZYX')
-    pivot.position.y = neck ? 0 : compact ? 6 : 2.6
-    guitar.position.x = -(neck ? 23 : 32) - offset
+    const center = neck ? 23 : 32
+    const target = active ? centerX(active.fret) : 23
+    const follow = Math.max(0, 1 - 1 / zoom ** 2)
+    pivot.position.y = (neck ? 0 : compact ? 6 : 2.6) / Math.max(1,zoom)
+    guitar.position.x = -center - (target-center)*follow
+    guitar.position.y = active ? -stringY(active.index,target)*follow : 0
     renderer.render(scene,camera)
     for (const {fret,tick} of ticks) {
       const p = project(centerX(fret),-3.05,1)
@@ -82,12 +98,11 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   function reset(fretboard = neck) {
     neck = fretboard
     zoom = 1
-    tilt = turn = offset = 0
+    tilt = turn = 0
     draw()
   }
   function magnify(delta: number) {
     zoom = T.MathUtils.clamp(zoom * 1.2 ** delta,0.7,4)
-    offset = zoom <= 1 ? 0 : ((active ? centerX(active.fret) : 23) - (neck ? 23 : 32)) * (1-1/zoom)
     draw()
   }
   function rotate(dx: number,dy: number) {
@@ -104,7 +119,7 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
     if (!p || p.x < -1.5 || p.x > fretX(frets) || Math.abs(p.y) > 2.85) return
     let fret = 0
     while (fret < frets && p.x > fretX(fret)) fret++
-    const index = T.MathUtils.clamp(Math.round(2.5 - p.y/stringY(2,p.x)/2),0,5)
+    const index = T.MathUtils.clamp(Math.round(2.5 - p.y/spacing(p.x)),0,5)
     onPick({index,fret})
   }
   let start: {x:number,y:number,moved:boolean} | undefined
@@ -134,9 +149,11 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   return {
     rotate, reset, magnify,
     mark(position?: Position, note = '') {
+      if (position === active && marker.dataset.note === note) return
       active = position
       marker.dataset.note = note
-      overlay()
+      if (zoom > 1 && active) draw()
+      else overlay()
     }
   }
 }

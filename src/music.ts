@@ -9,7 +9,8 @@ export const frets = 22
 export const scale = 64.77
 export const fretX = (n: number) => scale * (1 - 2 ** (-n / 12))
 export const centerX = (fret: number) => fret ? (fretX(fret) + fretX(fret - 1)) / 2 : -0.55
-export const stringY = (index: number, x: number) => (2.5 - index) * (0.71 + 0.35 * x / scale)
+export const spacing = (x: number) => 0.71 + 0.35 * x / scale
+export const stringY = (index: number, x: number) => (2.5 - index) * spacing(x)
 export const nameOf = (midi: number) => ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][midi % 12]
 export const octave = (midi: number) => Math.floor(midi / 12) - 1
 export const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12)
