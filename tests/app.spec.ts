@@ -95,3 +95,67 @@ test('recovers from denied audio permission', async ({ page }) => {
   await expect(page.locator('#connect')).toBeEnabled()
   await expect(page.locator('#mode')).toHaveText('Demo')
 })
+
+test('plays the recorded string at the selected fret and adjusts for tuning', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (time, offset, length) {
+      const data = this.buffer!.getChannelData(0)
+      const i = Math.round((offset ?? 0) * this.buffer!.sampleRate)
+      const peak = Math.max(...data.subarray(i, i + 12000))
+      document.body.dataset.played = [offset, length, this.playbackRate.value, peak > 0.01].join(',')
+      start.call(this, time, offset, length)
+    }
+  })
+  await page.goto('/')
+  const loaded = page.waitForResponse((r) => r.url().endsWith('/guitar/string-2.mp3'))
+  await page.keyboard.press('Shift+ArrowRight')
+  expect((await loaded).ok()).toBeTruthy()
+  await expect(page.locator('body')).toHaveAttribute('data-played', '13.5,1.5,1,true')
+  await page.locator('#tuning').selectOption('D Standard')
+  await page.locator('#neck').click()
+  await page.keyboard.press('Shift+ArrowLeft')
+  await expect(page.locator('body')).toHaveAttribute('data-played', /^12,1.5,0\.89089\d*,true$/)
+})
+
+test('trains a local profile from the requested pitches and uses it after reconnecting', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext()
+      const out = context.createMediaStreamDestination()
+      out.stream.getAudioTracks()[0].getSettings = () => ({ channelCount: 2, deviceId: 'test-guitar' })
+      const osc = context.createOscillator()
+      osc.type = 'sawtooth'
+      osc.frequency.value = 196
+      osc.connect(out)
+      osc.start()
+      document.addEventListener('tone', (e) => {
+        osc.frequency.value = (e as CustomEvent).detail
+      })
+      return out.stream
+    }
+    navigator.mediaDevices.enumerateDevices = async () => []
+  })
+  await page.goto('/')
+  await page.locator('#connect').click()
+  await page.locator('#train').click()
+  await expect(page.locator('#feedback')).toContainText('Heard G3')
+  await expect(page.locator('#progress')).toHaveText('1 of 30')
+  await page.keyboard.press('Escape')
+  await page.locator('#settings').click()
+  await page.locator('#train').click()
+  const { prompts } = await import('../src/timbre.ts')
+  const { tunings, hz } = await import('../src/music.ts')
+  for (const [i, p] of prompts.entries()) {
+    await expect(page.locator('#progress')).toHaveText(i + 1 + ' of 30')
+    const frequency = hz(tunings['E Standard'][p.index] + p.fret)
+    await page.evaluate((f) => document.dispatchEvent(new CustomEvent('tone', { detail: f })), frequency)
+  }
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await page.locator('#connect').click()
+  await page.locator('#connect').click()
+  await expect(page.locator('#train')).toHaveText('Retrain on my guitar')
+  await page.locator('#forget').click()
+  await expect(page.locator('#train')).toHaveText('Train on my guitar')
+  await expect(page.locator('#forget')).toBeHidden()
+})
