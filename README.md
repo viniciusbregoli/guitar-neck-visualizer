@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open the localhost URL printed by Vite. Select **Play demo** to hear a synthesized phrase, or click a string on the fretboard to preview a note.
+Open the localhost URL printed by Vite. Select **Play demo** or click a fret to hear an electric guitar recorded through an amp. Each of the 138 positions has its own recording. Alternate tunings shift the playback rate for the selected string.
 
 ## Play through an interface
 
@@ -25,9 +25,31 @@ Open the localhost URL printed by Vite. Select **Play demo** to hear a synthesiz
 
 ## Reading the position
 
-A pitch can occur in several places. For example, E4 can be played on the open first string, at fret 5 of the second string, or at fret 9 of the third string. Auto starts at the lowest available fret, then favors positions near the last one. The display lists other possible positions.
+A pitch can occur in several places. For example, E4 can be played on the open first string, at fret 5 of the second string, or at fret 9 of the third string. Auto shows an initial position based on the last note, favoring low frets when starting out. The display lists other possible positions.
+
+For ambiguous pitches, a nearest-neighbor classifier checks the relative strength and spacing of up to 14 overtones in a 130 ms window. It compares the signal to examples from playable positions. The marker can move once the timbre estimate is available. If the best match is weak or too close to another match, the initial position stays on screen.
 
 Press **1** through **6** to lock to a known string while connected. String 1 is the thinnest and fret 0 means open. Press **0** to return to Auto. The fret calculation assumes the selected tuning and a normally fretted note. Bends, harmonics, and chords can give misleading readings.
+
+## Train on your guitar
+
+Connect the interface, select your tuning and input channel, then open **Input settings > Train on my guitar**. Use the pickup and picking style you normally play with. Play each requested note once and let it ring until the prompt advances. Use **Redo previous** if you played the right pitch on the wrong string.
+
+The 30 prompts cover open strings and frets 5, 10, 15 and 20. Completing them switches detection to Auto and saves the measurements in this browser for the current device, channel and tuning. Canceling keeps any earlier profile. **Forget profile** restores the built-in examples. Retrain if you switch guitars or pickups.
+
+## Recordings and training data
+
+The app uses [Guitar-TECHS v1](https://doi.org/10.5281/zenodo.14963133) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [credits and modifications](public/guitar/CREDITS.txt). The bundled examples use direct input from players 1 and 2. Playback uses player 1's amplified signal.
+
+To reproduce the assets, extract the two single-note archives from the dataset and run these commands from the project root with ffmpeg installed. Replace the paths with the extracted WAV files.
+
+```sh
+node scripts/guitar-data.ts samples /path/to/P1_singlenotes/audio/micamp/micamp_allsinglenotes.wav
+node scripts/guitar-data.ts train /path/to/P1_singlenotes/audio/directinput/directinput_allsinglenotes.wav /path/to/P2_singlenotes/audio/directinput/directinput_allsinglenotes.wav
+node scripts/evaluate.ts
+```
+
+The evaluation uses known pitches and treats each note as an isolated event. It tests each player against the other player's examples and separately against their own 30 calibration notes. The latter run excludes those training frets. The baseline chooses the lowest playable fret. The combined result includes that fallback when the classifier abstains. These checks do not measure live pitch tracking or performance on another instrument.
 
 ## Keyboard
 
