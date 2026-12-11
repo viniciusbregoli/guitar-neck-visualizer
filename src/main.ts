@@ -1,4 +1,7 @@
-import { AudioInput, pluck } from './audio.ts'
+import { AudioInput } from './audio.ts'
+import { GuitarSampler } from './sampler.ts'
+import { classify, prompts, type Example } from './timbre.ts'
+import references from './references.json'
 import { createView } from './view.ts'
 import { Tracker, positions, pitch, frets, hz, nameOf, octave, tunings, type Position } from './music.ts'
 
@@ -17,6 +20,7 @@ document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => (el.innerH
 
 let tuning = tunings['E Standard']
 const view = createView(get('scene'), (p) => audition(p))
+const sampler = new GuitarSampler()
 const riff: Position[] = [
   [2, 5],
   [3, 4],
@@ -89,19 +93,26 @@ function preview(p: Position, sound = false) {
   const midi = midiAt(p)
   remember(midi)
   render(p, midi, hz(midi))
-  if (sound) pluck(audio(), hz(midi))
+  if (sound) {
+    get('status').textContent = ''
+    sampler.play(audio(), p, tuning).catch(() => {
+      if (!input)
+        get('status').textContent = 'Could not load the guitar recording. Try playing the note again.'
+    })
+  }
 }
 function demoButton(playing: boolean) {
   get('demo').innerHTML =
     '<i>' + icon(playing ? 'player-pause' : 'player-play') + '</i>' + (playing ? 'Pause demo' : 'Play demo')
 }
 function stopDemo() {
+  sampler.stop()
   clearInterval(timer)
   timer = undefined
   demoButton(false)
 }
 function audition(p: Position) {
-  if (input) return
+  if (input || connecting) return
   stopDemo()
   preview(p, true)
 }
@@ -139,7 +150,7 @@ tuningSelect.onchange = () => {
   tuning = tunings[name]
   get('tuning-name').textContent = name
   clear()
-  if (input) resetTracking()
+  if (input) loadProfile()
   else preview(selected)
 }
 function setView(neck: boolean) {
@@ -158,11 +169,14 @@ function expand() {
 function waiting() {
   get('status').textContent =
     lock < 0
-      ? 'Listening for a single note. Auto estimates the string and fret.'
+      ? profile.length
+        ? 'Listening with your guitar profile.'
+        : 'Listening for a single note. Auto estimates the string and fret.'
       : 'Listening on string ' + (6 - lock) + '.'
 }
 function resetTracking() {
   previous = undefined
+  pending = undefined
   tracker = new Tracker()
   render()
   waiting()
@@ -171,9 +185,126 @@ function chooseString(index: number) {
   lock = index
   if (input) resetTracking()
 }
+
+let pending: { options: Position[]; since: number } | undefined
+let profile: Example[] = []
+let training: Example[] | undefined
+let stableSince: number | undefined
+
+function profileKey() {
+  const device = input?.stream.getAudioTracks()[0].getSettings().deviceId ?? 'default'
+  return ['fretline-v1', device, input?.channel, tuning.join(',')].join(':')
+}
+
+function loadProfile() {
+  profile = []
+  try {
+    const stored = JSON.parse(localStorage.getItem(profileKey()) ?? '[]')
+    if (
+      Array.isArray(stored) &&
+      stored.length === prompts.length &&
+      stored.every((e) => Array.isArray(e?.harmonics))
+    )
+      profile = stored
+  } catch {
+    // Private browsing may disable storage. Calibration still works in memory.
+  }
+  resetTracking()
+}
+
+function showPrompt() {
+  if (!training) return
+  const p = prompts[training.length]
+  const midi = midiAt(p)
+  const string = 'String ' + (6 - p.index)
+  get('target').textContent = string + (p.fret ? ', fret ' + p.fret : ', open')
+  get('target-note').textContent = nameOf(midi) + octave(midi)
+  get('progress').textContent = training.length + 1 + ' of ' + prompts.length
+  ;(get('learned') as HTMLProgressElement).value = training.length
+  ;(get('back') as HTMLButtonElement).disabled = !training.length
+  get('feedback').textContent = 'Play the highlighted note and let it ring.'
+  stableSince = undefined
+  render(p, midi, hz(midi))
+}
+
+function calibrate() {
+  if (!input) return
+  training = []
+  open(
+    'Train string detection',
+    '<div class="row"><strong id="target"></strong><span id="progress"></span></div>' +
+      '<progress id="learned" aria-label="Notes learned" max="' +
+      prompts.length +
+      '"></progress>' +
+      '<div id="target-note"></div><p id="feedback" role="status"></p>' +
+      '<p>Use your usual pickup and picking style. Mute the other strings. Only the tone measurements are saved in this browser.</p>' +
+      '<div class="row"><button id="back" disabled>Redo previous</button><button id="cancel" class="surface">Cancel</button></div>',
+  )
+  showPrompt()
+  get('back').onclick = () => {
+    training?.pop()
+    showPrompt()
+  }
+  get('cancel').onclick = () => dialog.close()
+  get('cancel').focus()
+}
+
+dialog.addEventListener('close', () => {
+  if (training) {
+    training = undefined
+    if (input) resetTracking()
+  }
+})
+
+function learn(frequency: number | null, time: number) {
+  if (!training || !input) return
+  const p = prompts[training.length]
+  const midi = frequency ? Math.round(pitch(frequency)) : undefined
+  if (!frequency || midi !== midiAt(p)) {
+    stableSince = undefined
+    get('feedback').textContent = midi
+      ? 'Heard ' + nameOf(midi) + octave(midi) + '. Try again.'
+      : 'Listening for the target note.'
+    return
+  }
+  stableSince ??= time
+  if (time - stableSince < 115) return
+  const sample = input.timbre(frequency)
+  if (!sample) {
+    get('feedback').textContent = 'Too few overtones. Pick the note again.'
+    return
+  }
+  training.push({ ...p, ...sample })
+  if (training.length < prompts.length) return showPrompt()
+  profile = training
+  training = undefined
+  dialog.close()
+  chooseString(-1)
+  try {
+    localStorage.setItem(profileKey(), JSON.stringify(profile))
+    get('status').textContent = 'Guitar profile saved. Auto is using your examples.'
+  } catch {
+    get('status').textContent = 'Browser storage unavailable. Using your profile for this connection.'
+  }
+}
+
+function showPosition(options: Position[], midi: number, frequency: number, method = 'Estimated position') {
+  previous = options[0]
+  const others = options.slice(1).map((p) => 'string ' + (6 - p.index) + ', fret ' + p.fret)
+  get('status').textContent = !previous
+    ? 'Outside the range of ' + (lock < 0 ? 'this tuning.' : 'string ' + (6 - lock) + '.')
+    : others.length
+      ? method + '. Also playable on ' + others.join(' · ')
+      : lock < 0
+        ? 'One position in this tuning.'
+        : 'Locked to string ' + (6 - lock) + '.'
+  render(previous, midi, frequency)
+}
+
 function onFrame(frequency: number | null, level: number, time: number) {
   get('meter').style.setProperty('--level', Math.max(0, Math.min(100, (level + 72) / 0.72)) + '%')
   get('level').textContent = Math.round(level) + ' dB'
+  if (training) return learn(frequency, time)
   const last = tracker.current
   tracker.update(frequency, time)
   const midi = tracker.current
@@ -185,19 +316,26 @@ function onFrame(frequency: number | null, level: number, time: number) {
     return
   }
   if (!frequency || Math.round(pitch(frequency)) !== midi) return
-  if (midi === last) return updatePitch(midi, frequency)
-  remember(midi)
-  const options = positions(midi, tuning, lock, previous)
-  previous = options[0]
-  const others = options.slice(1).map((p) => 'string ' + (6 - p.index) + ', fret ' + p.fret)
-  get('status').textContent = !previous
-    ? 'Outside the range of ' + (lock < 0 ? 'this tuning.' : 'string ' + (6 - lock) + '.')
-    : others.length
-      ? 'Estimated position. Also playable on ' + others.join(' · ')
-      : lock < 0
-        ? 'One position in this tuning.'
-        : 'Locked to string ' + (6 - lock) + '.'
-  render(previous, midi, frequency)
+  if (midi !== last) {
+    remember(midi)
+    const options = positions(midi, tuning, lock, previous)
+    pending = options.length > 1 ? { options, since: time } : undefined
+    return showPosition(options, midi, frequency)
+  }
+  updatePitch(midi, frequency)
+  if (!pending || time - pending.since < 95) return
+  const { options } = pending
+  pending = undefined
+  const sample = input?.timbre(frequency)
+  if (!sample) return
+  const match = classify(sample, options, profile.length ? profile : references)
+  if (match)
+    showPosition(
+      [match, ...options.filter((p) => p !== match)],
+      midi,
+      frequency,
+      profile.length ? 'Estimated from your guitar' : 'Estimated from timbre',
+    )
 }
 
 function updateMode() {
@@ -207,6 +345,8 @@ function updateMode() {
   get('signal').hidden = !input
 }
 function disconnect() {
+  training = undefined
+  profile = []
   input?.stop()
   input = undefined
   clear()
@@ -246,7 +386,7 @@ async function connect(deviceId?: string) {
       }
     }
     clear()
-    resetTracking()
+    loadProfile()
     input.listen(onFrame)
     await settings()
   } catch (error) {
@@ -281,7 +421,10 @@ async function settings() {
       ? '<label>Audio interface<select id="device"></select></label><label>Input channel<select id="channel"></select></label>'
       : '<p>Connect your input to choose an audio interface and channel. Your audio stays in this browser.</p>') +
       '<label>String detection<select id="lock"></select></label>' +
-      '<p>Play one note at a time. Auto estimates the position from nearby notes. Choose a string to calculate the fret from pitch.</p>' +
+      '<p>Auto compares overtones on playable strings and uses nearby notes when the match is unclear. Play one note at a time.</p>' +
+      (active
+        ? '<div class="row"><button class="surface" id="train"></button><button id="forget">Forget profile</button></div>'
+        : '') +
       '<label><span>Noise gate <output id="threshold"></output></span><input id="gate" type="range" min="-75" max="-20" value="' +
       gate +
       '"></label>' +
@@ -307,11 +450,29 @@ async function settings() {
     channel.value = String(active.channel)
     channel.onchange = () => {
       active.channel = Number(channel.value)
+      loadProfile()
+      updateTraining()
+    }
+    function updateTraining() {
+      get('train').textContent = profile.length ? 'Retrain on my guitar' : 'Train on my guitar'
+      get('forget').hidden = !profile.length
+    }
+    updateTraining()
+    get('train').onclick = calibrate
+    get('forget').onclick = () => {
+      try {
+        localStorage.removeItem(profileKey())
+      } catch {
+        // A session-only profile can be discarded even if storage is unavailable.
+      }
+      profile = []
+      updateTraining()
       resetTracking()
+      get('train').focus()
     }
   }
   const strings = get('lock') as HTMLSelectElement
-  strings.add(new Option('Auto (estimated position)', '-1'))
+  strings.add(new Option('Auto (timbre and position)', '-1'))
   tuning.forEach((n, i) =>
     strings.add(new Option('String ' + (6 - i) + ' (' + nameOf(n) + octave(n) + ')', String(i))),
   )
