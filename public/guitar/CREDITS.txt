@@ -1,0 +1,20 @@
+Guitar recordings and training examples
+=======================================
+
+Guitar-TECHS (v1, 2025)
+Hegel Emmanuel Pedroza Villalobos, Termeh Taheri, Wallace Abreu,
+Ryan Corey and Iran R. Roman
+https://doi.org/10.5281/zenodo.14963133
+https://guitar-techs.github.io/
+
+Licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+The demo uses player 1's microphone recording of the amplifier. Each note
+was trimmed, filtered, pitch adjusted, level adjusted, faded and encoded
+as part of an MP3 for its string. The classifier uses numerical features
+extracted from both players' direct inputs.
+
+Paper: Pedroza, Hegel, et al. "Guitar-TECHS: An Electric Guitar Dataset
+Covering Techniques, Musical Excerpts, Chords and Scales Using a Diverse
+Array of Hardware." ICASSP 2025, IEEE, 2025.
