@@ -30,7 +30,6 @@ export function positions(midi: number, tuning: number[], lock = -1, previous?: 
 // fewer samples overlap. Decimation bounds the cost at high interface rates.
 export class Detector {
   private samples = new Float32Array(4096)
-  private differences = new Float32Array(512)
   level = 0
 
   detect(input: Float32Array, sampleRate: number, gate: number) {
@@ -48,25 +47,22 @@ export class Detector {
     this.level = 10 * Math.log10(energy / count || 1e-12)
     if (this.level < gate) return null
 
-    const max = Math.min(Math.ceil(rate / 60), Math.floor(count / 2), this.differences.length - 1)
-    const diff = this.differences
-    let total = 0
+    const max = Math.min(Math.ceil(rate / 60), Math.floor(count / 2))
+    let total = 0, left = 0, mid = 0
     for (let lag = 1; lag <= max; lag++) {
       let d = 0
       for (let i = 0; i < count - max; i++) {
         const delta = this.samples[i] - this.samples[i + lag]
         d += delta * delta
       }
-      total += d
-      diff[lag] = total ? d * lag / total : 1
       const t = lag - 1
-      if (t < Math.floor(rate / 1250) || diff[t] >= 0.14 || diff[t] >= diff[t - 1] || diff[t] > diff[lag]) continue
-      const a = diff[t - 1], b = diff[t], c = diff[lag]
-      // Refine using the unnormalized differences to avoid a high-note bias.
-      const left = a * (total - d - b * (total - d) / t) / (t - 1)
-      const mid = b * (total - d) / t
-      const right = c * total / lag
-      return rate / (t + (left - right) / (2 * (left + right - 2 * mid)))
+      // Use the first deep minimum and interpolate between adjacent samples.
+      if (t >= Math.floor(rate / 1250) && mid*t < 0.14*total && mid < left && mid <= d) {
+        return rate / (t + (left - d) / (2 * (left + d - 2 * mid)))
+      }
+      total += d
+      left = mid
+      mid = d
     }
     return null
   }
@@ -79,10 +75,10 @@ export class Tracker {
   current?: number
 
   update(frequency: number | null, now: number) {
+    if (now - this.last > 145) this.current = undefined
     const midi = frequency ? Math.round(pitch(frequency)) : undefined
     if (midi === undefined) {
       this.frames = 0
-      if (now - this.last > 145) this.current = undefined
       return
     }
     this.frames = midi === this.pending ? this.frames + 1 : 1
