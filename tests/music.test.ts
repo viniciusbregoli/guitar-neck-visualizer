@@ -79,3 +79,57 @@ test('includes all equivalent fingerings, favors nearby frets and honors a strin
   assert.equal(nameOf(64) + octave(64), 'E4')
   assert.equal(fretX(12), scale / 2)
 })
+
+test('a release between two notes does not add an accidental to the scale', () => {
+  // Times approximate the pitch readout around four string changes.
+  const trace: [number | null, number][] = [
+    [108.9, 320],
+    [129.4, 390],
+    [146.2, 330],
+    [163.6, 360],
+    [160.8, 34],
+    [158.4, 34],
+    [null, 220],
+    [195.5, 420],
+    [219, 340],
+    [217.1, 34],
+    [212.4, 33],
+    [211.1, 33],
+    [262.1, 330],
+    [293.4, 320],
+    [289.4, 34],
+    [280, 33],
+    [278.3, 33],
+    [329.5, 350],
+    [336.9, 34],
+    [349, 34],
+    [390.6, 420],
+    [438.6, 310],
+    [null, 170],
+    [521.9, 500],
+  ]
+  for (const fps of [30, 60, 120, 144]) {
+    const tracker = new Tracker()
+    let now = 0,
+      end = 0
+    const notes: number[] = []
+    for (const [frequency, duration] of trace) {
+      end += duration
+      for (; now < end; now += 1000 / fps) {
+        const last = tracker.current
+        tracker.update(frequency, now)
+        if (tracker.current && last !== tracker.current) notes.push(tracker.current)
+      }
+    }
+    assert.deepEqual(notes, [45, 48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 72], 'fps ' + fps)
+  }
+})
+
+test('sustained semitone changes still register in either direction', () => {
+  const tracker = new Tracker()
+  let time = 0
+  for (const n of [57, 56, 57, 58, 59]) {
+    for (let i = 0; i < 7; i++) tracker.update(hz(n), (time += 16))
+    assert.equal(tracker.current, n)
+  }
+})

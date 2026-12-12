@@ -159,3 +159,81 @@ test('trains a local profile from the requested pitches and uses it after reconn
   await expect(page.locator('#train')).toHaveText('Train on my guitar')
   await expect(page.locator('#forget')).toBeHidden()
 })
+
+test('shows one fingering per note during an ascending fifth-position run', async ({ page }) => {
+  await page.goto('/')
+  const run = [
+    [6, 5],
+    [6, 8],
+    [5, 5],
+    [5, 7],
+    [4, 5],
+    [4, 7],
+    [3, 5],
+    [3, 7],
+    [2, 5],
+    [2, 8],
+    [1, 5],
+    [1, 8],
+  ]
+  const result = await page.evaluate(async (run) => {
+    const ctx = new AudioContext()
+    const strings = await Promise.all(
+      Array.from({ length: 6 }, async (_, i) => {
+        const response = await fetch('/guitar/string-' + (i + 1) + '.mp3')
+        return (await ctx.decodeAudioData(await response.arrayBuffer())).getChannelData(0)
+      }),
+    )
+    const media = navigator.mediaDevices
+    const stream = ctx.createMediaStreamDestination().stream
+    media.getUserMedia = async () => stream
+    media.enumerateDevices = async () => []
+    // Advance the analyser at a fixed cadence so GPU load cannot skip an attack.
+    let read: FrameRequestCallback
+    window.requestAnimationFrame = (callback) => {
+      read = callback
+      return 1
+    }
+    let clip: Float32Array,
+      end = 0
+    AnalyserNode.prototype.getFloatTimeDomainData = (data) => {
+      data.fill(0)
+      const window = clip.subarray(Math.max(0, end - data.length), end)
+      data.set(window, data.length - window.length)
+    }
+    const byId = (id: string) => document.getElementById(id)!
+    byId('connect').click()
+    await new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (byId('done')) {
+          observer.disconnect()
+          resolve()
+        }
+      })
+      observer.observe(byId('content'), { childList: true })
+    })
+    const lock = byId('lock') as HTMLSelectElement
+    const replay = (mode: string) => {
+      lock.value = mode
+      lock.dispatchEvent(new Event('change'))
+      byId('clear').click()
+      const changes: string[] = []
+      let time = 0
+      for (const [string, fret] of run) {
+        const start = Math.round(fret * 1.5 * ctx.sampleRate)
+        clip = strings[string - 1].subarray(start)
+        for (let frame = 1; frame <= 24; frame++) {
+          end = Math.round((frame * ctx.sampleRate) / 60)
+          read((time += 1000 / 60))
+          if (byId('marker').hidden) continue
+          const marker = byId('string').textContent![0] + '/' + byId('fret').textContent
+          if (changes.at(-1) !== marker) changes.push(marker)
+        }
+      }
+      return changes
+    }
+    return [replay('-1'), replay('range-5')]
+  }, run)
+  const expected = run.map((p) => p.join('/'))
+  expect(result).toEqual([expected, expected])
+})
