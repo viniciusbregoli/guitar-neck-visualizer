@@ -71,20 +71,23 @@ export class Detector {
 
 export class Tracker {
   private pending: number | undefined
-  private frames = 0
+  private since = 0
   private last = -Infinity
   current?: number
 
   update(frequency: number | null, now: number) {
     if (now - this.last > 145) this.current = undefined
     const midi = frequency ? Math.round(pitch(frequency)) : undefined
-    if (midi === undefined) {
-      this.frames = 0
-      return
+    if (midi !== this.pending) {
+      this.pending = midi
+      this.since = now
     }
-    this.frames = midi === this.pending ? this.frames + 1 : 1
-    this.pending = midi
-    if (this.frames >= 2) {
+    if (midi === undefined) return
+    // Releasing a fretted note can briefly dip into the neighboring semitone.
+    // Measure the dwell in milliseconds so faster displays don't admit more dips.
+    const adjacent = this.current !== undefined && Math.abs(this.current - midi) === 1
+    const dwell = adjacent ? 70 : this.current === undefined ? 18 : 30
+    if (midi === this.current || now - this.since >= dwell) {
       this.last = now
       this.current = midi
     }
