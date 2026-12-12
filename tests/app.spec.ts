@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 
 test('explore notes by keyboard, change views, run demo and clear history', async ({ page }) => {
   await page.goto('/')
@@ -203,23 +203,9 @@ test('tunes open strings against the selected tuning and returns to detection', 
   await expect(page.locator('#tuner')).toBeFocused()
 })
 
-test('shows one fingering per note during an ascending fifth-position run', async ({ page }) => {
+async function recordedInput(page: Page) {
   await page.goto('/')
-  const run = [
-    [6, 5],
-    [6, 8],
-    [5, 5],
-    [5, 7],
-    [4, 5],
-    [4, 7],
-    [3, 5],
-    [3, 7],
-    [2, 5],
-    [2, 8],
-    [1, 5],
-    [1, 8],
-  ]
-  const result = await page.evaluate(async (run) => {
+  return page.evaluateHandle(async () => {
     const ctx = new AudioContext()
     const strings = await Promise.all(
       Array.from({ length: 6 }, async (_, i) => {
@@ -256,18 +242,52 @@ test('shows one fingering per note during an ascending fifth-position run', asyn
       observer.observe(byId('content'), { childList: true })
     })
     const lock = byId('lock') as HTMLSelectElement
-    const replay = (mode: string) => {
-      lock.value = mode
-      lock.dispatchEvent(new Event('change'))
-      byId('clear').click()
-      const changes: string[] = []
-      let time = 0
-      for (const [string, fret] of run) {
+    let time = 0
+    return {
+      rate: ctx.sampleRate,
+      byId,
+      reset(mode = '-1') {
+        lock.value = mode
+        lock.dispatchEvent(new Event('change'))
+        byId('clear').click()
+      },
+      note(string: number, fret: number) {
         const start = Math.round(fret * 1.5 * ctx.sampleRate)
-        clip = strings[string - 1].subarray(start)
+        return strings[string - 1].subarray(start, start + 1.5 * ctx.sampleRate)
+      },
+      step(samples: Float32Array, frame: number) {
+        clip = samples
+        end = Math.round((frame * ctx.sampleRate) / 60)
+        read((time += 1000 / 60))
+      },
+    }
+  })
+}
+
+test('shows one fingering per note during an ascending fifth-position run', async ({ page }) => {
+  const input = await recordedInput(page)
+  const run = [
+    [6, 5],
+    [6, 8],
+    [5, 5],
+    [5, 7],
+    [4, 5],
+    [4, 7],
+    [3, 5],
+    [3, 7],
+    [2, 5],
+    [2, 8],
+    [1, 5],
+    [1, 8],
+  ]
+  const result = await input.evaluate(({ reset, note, step, byId }, run) => {
+    const replay = (mode: string) => {
+      reset(mode)
+      const changes: string[] = []
+      for (const [string, fret] of run) {
+        const samples = note(string, fret)
         for (let frame = 1; frame <= 24; frame++) {
-          end = Math.round((frame * ctx.sampleRate) / 60)
-          read((time += 1000 / 60))
+          step(samples, frame)
           if (byId('marker').hidden) continue
           const marker = byId('string').textContent![0] + '/' + byId('fret').textContent
           if (changes.at(-1) !== marker) changes.push(marker)
@@ -279,6 +299,58 @@ test('shows one fingering per note during an ascending fifth-position run', asyn
   }, run)
   const expected = run.map((p) => p.join('/'))
   expect(result).toEqual([expected, expected])
+})
+
+test('tracks ringing strings in pick order and identifies strummed chords', async ({ page }) => {
+  const input = await recordedInput(page)
+  const result = await input.evaluate(({ reset, note, step, rate, byId }) => {
+    const play = (frets: number[], order: number[], gap: number) => {
+      reset()
+      const clip = new Float32Array(rate * 3)
+      order.forEach((string, i) => {
+        const sample = note(string, frets[6 - string])
+        const offset = Math.round((rate * i * gap) / 1000)
+        for (let j = 0; j < sample.length; j++) clip[offset + j] += sample[j] * 0.21
+      })
+      const frames = Math.round((((order.length - 1) * gap + 360) * 60) / 1000)
+      for (let i = 1; i <= frames; i++) step(clip, i)
+      const chips = [...byId('recent').querySelectorAll<HTMLElement>('.chip')].filter((el) => el.textContent)
+      const snapshot = {
+        notes: chips.map((el) => el.textContent),
+        positions: chips.map((el) => el.dataset.position),
+        chord: byId('chord-panel').hidden ? null : byId('chord').textContent,
+        markers: document.querySelectorAll('#marker:not([hidden]), .sustained:not([hidden])').length,
+        last: byId('label').textContent,
+      }
+      const silence = new Float32Array(rate)
+      for (let i = 1; i <= 15; i++) step(silence, i)
+      if (!byId('marker').hidden || !byId('chord-panel').hidden)
+        throw new Error('Notes stayed active after silence')
+      return snapshot
+    }
+    const am = [-1, 0, 2, 2, 1, 0]
+    const strings = [6, 5, 4, 3, 2, 1]
+    return {
+      open: play([0, 0, 0, 0, 0, 0], strings, 160),
+      up: play(am, [5, 4, 3, 2, 1], 200),
+      down: play(am, [1, 2, 3, 4, 5], 200),
+      repeat: play(am, [5, 5, 5, 5], 200),
+      major: play([3, 2, 0, 0, 0, 3], strings, 0),
+      minor: play([0, 2, 2, 0, 0, 0], strings, 20),
+    }
+  })
+  expect(result.open.notes).toEqual(['E2', 'A2', 'D3', 'G3', 'B3', 'E4'])
+  expect(result.open.positions).toEqual(['6/0', '5/0', '4/0', '3/0', '2/0', '1/0'])
+  expect(result.up).toMatchObject({
+    notes: ['A2', 'E3', 'A3', 'C4', 'E4'],
+    chord: 'Am',
+    last: 'E4',
+    markers: 5,
+  })
+  expect(result.down).toMatchObject({ notes: [...result.up.notes].reverse(), chord: 'Am', last: 'A2' })
+  expect(result.repeat.notes).toEqual(['A2', 'A2', 'A2', 'A2'])
+  expect(result.major).toMatchObject({ chord: 'G', markers: 6 })
+  expect(result.minor.chord).toBe('Em')
 })
 
 test('live monitoring sends the selected input to the output independently of note detection', async ({

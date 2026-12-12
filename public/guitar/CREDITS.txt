@@ -13,7 +13,10 @@ https://creativecommons.org/licenses/by/4.0/
 The demo uses player 1's microphone recording of the amplifier. Each note
 was trimmed, filtered, pitch adjusted, level adjusted, faded and encoded
 as part of an MP3 for its string. The classifier uses numerical features
-extracted from both players' direct inputs.
+extracted from both players' direct inputs. The polyphonic model was
+trained on mixtures of spectra from both direct inputs, player 2's
+amplified signal and synthetic notes, with variations in pitch, tone
+and level.
 
 Paper: Pedroza, Hegel, et al. "Guitar-TECHS: An Electric Guitar Dataset
 Covering Techniques, Musical Excerpts, Chords and Scales Using a Diverse

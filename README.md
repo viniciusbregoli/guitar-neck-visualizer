@@ -2,7 +2,7 @@
 
 # Fretline
 
-Fretline reads single notes from a guitar input and highlights the corresponding string and fret on a 3D guitar. It processes audio in the browser without recording or uploading your playing.
+Fretline tracks picked notes and chords from a guitar input and highlights likely fingerings on a 3D guitar. It processes audio in the browser without recording or uploading your playing.
 
 ## Run locally
 
@@ -29,10 +29,18 @@ Press **Esc** to leave a selector, then **K** to hide or show the same key.
 2. Choose **Connect input** and allow microphone access. The browser uses this permission for audio interfaces too.
 3. Select the interface and channel. Auto listens to the loudest channel the browser provides. If the browser exposes only one channel, check the interface's input routing.
 4. To hear your guitar through the browser, use headphones and enable **Hear live guitar**. Adjust **Monitor volume** or press **M** to toggle monitoring. If you already hear the interface's direct monitor, leave browser monitoring off to avoid doubling.
-5. Play one note at a time. Start with a direct signal and mute unused strings. Lower the noise gate if quiet notes disappear, or raise it if idle noise triggers notes.
+5. Choose **Auto** and pick a pattern or strum a chord. Start with a direct signal. Lower the noise gate if quiet notes disappear, or raise it if idle noise triggers notes.
 6. Choose **Disconnect** to release the input.
 
 Monitoring starts muted on each connection and device change. It plays the selected input through the browser's current audio output. The noise gate only affects detection. For a consistent monitoring channel, select the input your guitar is plugged into.
+
+## Playing patterns and chords
+
+Press **0** while connected to use Auto. Let strings ring as you pick the next ones. The orange marker follows the newest attack. Smaller dots mark other ringing notes. **Recent notes** reads left to right and keeps the last six attacks, including repeated picks. The numbers under a note give the string and fret. For example, **6/5** means the sixth string at fret 5.
+
+When multiple pitches are ringing, the pitch meter switches to a chord display. It shows the pitches and names common triads, suspended chords and sevenths, including inversions. Unrecognized combinations show the number of notes. The app looks for a compact fingering with a separate string per pitch. A string lock, the tuner and profile training use single-note detection.
+
+A browser model compares 110 ms of sound with the preceding spectrum. It estimates which pitches are present and which were just picked. Picks close together in a strum can register in a different order. Fast repeats, quiet notes behind louder notes and distortion can lead to missed or extra detections. Two strings playing the same pitch together register as one pitch.
 
 ## Tune before playing
 
@@ -42,13 +50,13 @@ The tuner compares the measured pitch with the open string using A4 at 440 Hz. E
 
 ## Reading the position
 
-A pitch can occur in several places. For example, E4 can be played on the open first string, at fret 5 of the second string, or at fret 9 of the third string. Auto shows the pitch first and waits up to about 80 ms to choose one fingering. The display lists the other possible positions.
+A pitch can occur in several places. For example, E4 can be played on the open first string, at fret 5 of the second string, or at fret 9 of the third string. For a single note, Auto shows the pitch first and waits up to about 80 ms to choose one fingering. The display lists the other possible positions.
 
 For ambiguous pitches, a nearest-neighbor classifier checks the relative strength and spacing of up to 14 overtones in a 130 ms window. Auto considers the last five fingerings. When they establish a compact hand position, it takes two consistent timbre matches to move away if the note also fits that position. A pause clears this preference. Adjacent semitones must last at least 70 ms to count as new notes, which can miss very fast chromatic passages.
 
 For a scale in one position, select **Input settings > Position tracking > Frets 5 to 8** or another four-fret range. In the supported tunings, a pitch has at most one fingering in that range. The marker appears as soon as a note is accepted. A pitch outside the range still appears in history without a marker. Press **0** to return to Auto.
 
-Press **1** through **6** to lock to a known string while connected. String 1 is the thinnest and fret 0 means open. Press **0** to return to Auto. The fret calculation assumes the selected tuning and a normally fretted note. Bends, harmonics, and chords can give misleading readings.
+Press **1** through **6** to lock to a known string while connected. String 1 is the thinnest and fret 0 means open. Press **0** to return to Auto. The fret calculation assumes the selected tuning and a normally fretted note. Bends and harmonics can give misleading readings.
 
 ## Train on your guitar
 
@@ -58,7 +66,7 @@ The 30 prompts cover open strings and frets 5, 10, 15 and 20. Completing them sw
 
 ## Recordings and training data
 
-The app uses [Guitar-TECHS v1](https://doi.org/10.5281/zenodo.14963133) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [credits and modifications](public/guitar/CREDITS.txt). The bundled examples use direct input from players 1 and 2. Playback uses player 1's amplified signal.
+The app uses [Guitar-TECHS v1](https://doi.org/10.5281/zenodo.14963133) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [credits and modifications](public/guitar/CREDITS.txt). The bundled examples use direct input from players 1 and 2. Playback uses player 1's amplified signal. The polyphonic model uses mixtures from both direct inputs, player 2's amp and synthetic tones. Player 1's amp recordings are reserved for playback and tests.
 
 To reproduce the assets, extract the two single-note archives from the dataset and run these commands from the project root with ffmpeg installed. Replace the paths with the extracted WAV files.
 
@@ -66,9 +74,12 @@ To reproduce the assets, extract the two single-note archives from the dataset a
 node scripts/guitar-data.ts samples /path/to/P1_singlenotes/audio/micamp/micamp_allsinglenotes.wav
 node scripts/guitar-data.ts train /path/to/P1_singlenotes/audio/directinput/directinput_allsinglenotes.wav /path/to/P2_singlenotes/audio/directinput/directinput_allsinglenotes.wav
 node scripts/evaluate.ts
+uv run scripts/train-polyphony.py /path/to/P1_singlenotes/audio/directinput/directinput_allsinglenotes.wav /path/to/P2_singlenotes/audio/directinput/directinput_allsinglenotes.wav /path/to/P2_singlenotes/audio/micamp/micamp_allsinglenotes.wav
 ```
 
-The evaluation uses known pitches and treats each note as an isolated event. It tests each player against the other player's examples and separately against their own 30 calibration notes. The latter run excludes those training frets. The baseline chooses the lowest playable fret. The combined result includes that fallback when the classifier abstains. These checks do not measure live pitch tracking or performance on another instrument.
+The last command rebuilds the bundled polyphonic model with uv and PyTorch. Its frame score measures generated mixtures. Playing the app needs neither Python nor the training data.
+
+The string classifier evaluation uses known pitches and treats each note as an isolated event. It tests each player against the other player's examples and separately against their own 30 calibration notes. The latter run excludes those training frets. The baseline chooses the lowest playable fret. The combined result includes that fallback when the classifier abstains. These checks do not measure live pitch tracking or performance on another instrument.
 
 ## Keyboard
 
@@ -82,4 +93,4 @@ npx playwright install chromium --only-shell
 npm run test:ui
 ```
 
-The unit tests cover pitch detection and position selection. The browser tests build the app, then exercise the controls and a synthetic stereo audio stream in headless Chromium. Run `npm run build` separately to type-check and bundle without the browser tests.
+Unit tests cover pitch detection, overlapping notes, chord names and position selection. The browser tests build the app, then exercise the controls, a synthetic stereo input and mixtures of recorded guitar notes in headless Chromium. Run `npm run build` separately to type-check and bundle without the browser tests.
