@@ -237,3 +237,65 @@ test('shows one fingering per note during an ascending fifth-position run', asyn
   const expected = run.map((p) => p.join('/'))
   expect(result).toEqual([expected, expected])
 })
+
+test('live monitoring sends the selected input to the output independently of note detection', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // Measure what reaches the output without playing the test tone on a device.
+    const RealContext = window.AudioContext
+    window.AudioContext = class extends RealContext {
+      constructor(options?: AudioContextOptions) {
+        super(options)
+        const tap = this.createAnalyser()
+        tap.connect(this.createMediaStreamDestination())
+        Object.defineProperty(this, 'destination', { value: tap })
+        const data = new Float32Array(tap.fftSize)
+        Object.defineProperty(window, 'outputPeak', {
+          get: () => {
+            tap.getFloatTimeDomainData(data)
+            return Math.max(...data)
+          },
+        })
+      }
+    }
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = new RealContext()
+      const stream = ctx.createMediaStreamDestination()
+      const stereo = ctx.createChannelMerger(2)
+      const tone = ctx.createOscillator()
+      tone.frequency.value = 220
+      tone.connect(stereo, 0, 1)
+      stereo.connect(stream)
+      tone.start()
+      stream.stream.getAudioTracks()[0].getSettings = () => ({ channelCount: 2 })
+      return stream.stream
+    }
+    navigator.mediaDevices.enumerateDevices = async () => []
+  })
+  const peak = () => page.evaluate(() => Reflect.get(window, 'outputPeak') as number)
+  await page.goto('/')
+  await page.locator('#connect').click()
+  await expect(page.locator('#note')).toHaveText('A3')
+  await expect.poll(peak).toBeLessThan(0.001)
+  await page.locator('#done').click()
+  await page.keyboard.press('m')
+  await expect.poll(peak).toBeGreaterThan(0.1)
+  await page.locator('#settings').click()
+  await page.locator('#channel').selectOption('0')
+  await expect.poll(peak).toBeLessThan(0.001)
+  await page.locator('#channel').selectOption('1')
+  await page.locator('#monitor-volume').fill('70')
+  await expect.poll(peak).toBeGreaterThan(0.65)
+  await page.locator('#listen').uncheck()
+  await expect.poll(peak).toBeLessThan(0.001)
+  await expect(page.locator('#note')).toHaveText('A3')
+  await page.locator('#done').click()
+  await page.locator('#monitor').click()
+  await expect.poll(peak).toBeGreaterThan(0.65)
+  await page.locator('#connect').click()
+  await expect.poll(peak).toBeLessThan(0.001)
+  await page.locator('#connect').click()
+  await expect(page.locator('#listen')).not.toBeChecked()
+  await expect.poll(peak).toBeLessThan(0.001)
+})
