@@ -225,3 +225,28 @@ kbd { font:500 12px var(--mono); border:1px solid #deded9; border-radius:6px; pa
 #feedback { text-align:center; color:inherit }
 #progress { color:var(--muted); font:500 13px var(--mono) }
 #train { flex:1; white-space:normal }
+#tune-first { margin-right:8px }
+#forget { color:var(--muted); font-size:13px }
+.tuner-heading span, #tuner-frequency, .tuning-units { font:500 12px var(--mono); color:var(--muted) }
+.tuner-strings { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin:8px 0 20px }
+.tuner-strings button { border:1px solid var(--line); background:#fafaf8; padding:0; flex-direction:column; height:62px; gap:3px; font-size:16px }
+.tuner-strings small { font:500 11px var(--mono); color:var(--muted) }
+.tuner-strings .detected { border-color:var(--orange); color:#b54419; background:#fff1e9 }
+.tuner-strings .tuned { color:#166848; box-shadow:inset 0 -3px #229368; background:#eef9f3 }
+.tuner-strings .tuned.detected { border-color:#229368 }
+#tuner-display { text-align:center; --tone:var(--orange) }
+#tuner-display.centered { --tone:#18704b }
+#tuner-note { font-weight:740; font-size:48px; line-height:1.2; letter-spacing:-2px; color:var(--tone) }
+#tuner-direction { font-size:17px; font-weight:600; margin-top:5px }
+.tuner-scale { position:relative; height:30px; margin:22px 4px 3px; background:linear-gradient(to right,transparent 45%,#def1e6 45% 55%,transparent 55%),repeating-linear-gradient(to right,#b4b5af 0 1px,transparent 1px 2%) center/100% 16px no-repeat }
+.tuner-scale::before, #tuner-needle { position:absolute; left:50%; height:100%; width:2px; background:#65a187; transform:translateX(-50%) }
+.tuner-scale::before { content:'' }
+#tuner-needle { background:var(--tone); width:4px; border-radius:4px; height:38px; top:-4px }
+#tuner-frequency { margin:10px 0 22px }
+#auto-string[aria-pressed=true] { background:#ffede3; color:#b54419; border-color:#ffc5b1 }
+#tuner-progress { font-size:14px; font-weight:600 }
+.tuner-actions { gap:10px }
+.tuner-actions .primary { margin-top:0 }
+@media (max-width:1120px) { #signal:not([hidden]) + .hint { display:none } }
+@media (max-width:475px) { #signal #meter { display:none } #signal { gap:5px } }
+@media (max-width:360px) { #signal #level { display:none } }

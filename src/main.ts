@@ -1,5 +1,6 @@
 import { AudioInput } from './audio.ts'
 import { GuitarSampler } from './sampler.ts'
+import { createTuner, tunerPanel } from './tuner.ts'
 import { classify, prompts, type Example } from './timbre.ts'
 import references from './references.json'
 import { createView } from './view.ts'
@@ -201,6 +202,7 @@ function chooseString(index: number, start = -1) {
 let pending: { options: Position[]; since: number; midi: number; frequency: number } | undefined
 let profile: Example[] = []
 let training: Example[] | undefined
+let tuner: ReturnType<typeof createTuner> | undefined
 let stableSince: number | undefined
 
 function profileKey() {
@@ -239,8 +241,18 @@ function showPrompt() {
   render(p, midi, hz(midi))
 }
 
+function openTuner() {
+  if (!input) return
+  resetTracking()
+  open('Guitar tuner', tunerPanel(tuning, tuningSelect.value))
+  tuner = createTuner(content, tuning)
+  get('start-training').onclick = calibrate
+  get('tuner-done').onclick = () => dialog.close()
+}
+
 function calibrate() {
   if (!input) return
+  tuner = undefined
   training = []
   open(
     'Train string detection',
@@ -262,7 +274,9 @@ function calibrate() {
 }
 
 dialog.addEventListener('close', () => {
-  if (training) {
+  if (dialog.open) return
+  if (training || tuner) {
+    tuner = undefined
     training = undefined
     if (input) resetTracking()
   }
@@ -341,6 +355,7 @@ function finishPending(time: number, incoming?: number) {
 function onFrame(frequency: number | null, level: number, time: number) {
   get('meter').style.setProperty('--level', Math.max(0, Math.min(100, (level + 72) / 0.72)) + '%')
   get('level').textContent = Math.round(level) + ' dB'
+  if (tuner) return tuner.update(frequency, time)
   if (training) return learn(frequency, time)
   const incoming = frequency ? Math.round(pitch(frequency)) : undefined
   finishPending(time, incoming)
@@ -393,6 +408,7 @@ function updateMode() {
 }
 function disconnect() {
   setMonitoring(false)
+  tuner = undefined
   training = undefined
   profile = []
   input?.stop()
@@ -475,7 +491,7 @@ async function settings() {
       '<label>Position tracking<select id="lock"></select></label>' +
       '<p>Auto uses timbre and recent fingerings. For scales, choose a four-fret range. Play one note at a time.</p>' +
       (active
-        ? '<div class="row"><button class="surface" id="train"></button><button id="forget">Forget profile</button></div>'
+        ? '<div class="row"><button class="surface" id="tune-first">Tuner</button><button class="surface" id="train"></button></div><button id="forget">Forget profile</button>'
         : '') +
       '<label><span>Noise gate <output id="threshold"></output></span><input id="gate" type="range" min="-75" max="-20" value="' +
       gate +
@@ -522,7 +538,11 @@ async function settings() {
       get('forget').hidden = !profile.length
     }
     updateTraining()
-    get('train').onclick = calibrate
+    get('tune-first').onclick = openTuner
+    get('train').onclick = () => {
+      openTuner()
+      get('title').textContent = 'Tune before training'
+    }
     get('forget').onclick = () => {
       try {
         localStorage.removeItem(profileKey())
@@ -577,6 +597,7 @@ const actions = [
   },
   { id: 'demo', key: 'd', name: 'Play or pause demo', run: toggleDemo },
   { id: 'monitor', key: 'm', name: 'Monitor live input', run: () => setMonitoring(!monitoring) },
+  { id: 'tuner', key: 't', name: 'Open guitar tuner', run: openTuner },
   { id: 'full', key: 'g', name: 'Full guitar', run: () => setView(false) },
   { id: 'neck', key: 'n', name: 'Fretboard', run: () => setView(true) },
   { id: 'expand', key: 'f', name: 'Toggle expanded view', run: expand },
@@ -612,7 +633,7 @@ function commands() {
     results.replaceChildren()
     for (const action of actions) {
       if (action.id === 'demo' && input) continue
-      if (action.id === 'monitor' && !input) continue
+      if ((action.id === 'monitor' || action.id === 'tuner') && !input) continue
       if (!action.name.toLowerCase().includes(search.value.toLowerCase())) continue
       const button = document.createElement('button')
       button.className = 'command'
@@ -646,6 +667,11 @@ document.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() === 'm') {
       e.preventDefault()
       if (!e.repeat) setMonitoring(!monitoring)
+      return
+    }
+    if (tuner && /^[0-6]$/.test(e.key)) {
+      e.preventDefault()
+      tuner.select(e.key === '0' ? -1 : 6 - Number(e.key))
       return
     }
   }
