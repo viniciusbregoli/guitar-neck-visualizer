@@ -494,11 +494,15 @@ function onFrame(frequency: number | null, level: number, time: number) {
     if (!frequency || incoming !== midi) return showPosition(options, midi)
     if (options.length <= 1) return showPosition(options, midi, frequency)
     pending = { options, since: time, midi, frequency }
-    get('status').textContent = 'Estimating string…'
-    return render(undefined, midi, frequency)
+    // Keep the previous marker until the next fingering is ready.
+    if (!last) render(undefined, midi, frequency)
+    return
   }
   if (!frequency) return
-  if (pending) pending.frequency = frequency
+  if (pending) {
+    pending.frequency = frequency
+    return
+  }
   updatePitch(midi, frequency)
 }
 
