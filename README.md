@@ -29,7 +29,7 @@ Press **Esc** to leave a selector, then **K** to hide or show the same key.
 2. Choose **Connect input** and allow microphone access. The browser uses this permission for audio interfaces too.
 3. Select the interface and channel. Auto listens to the loudest channel the browser provides. If the browser exposes only one channel, check the interface's input routing.
 4. To hear your guitar through the browser, use headphones and enable **Hear live guitar**. Adjust **Monitor volume** or press **M** to toggle monitoring. If you already hear the interface's direct monitor, leave browser monitoring off to avoid doubling.
-5. Choose **Auto** and pick a pattern or strum a chord. Start with a direct signal. Lower the noise gate if quiet notes disappear, or raise it if idle noise triggers notes.
+5. Choose **Auto** and pick a pattern or strum a chord. The noise gate starts at -68 dB to pick up quiet direct signals. Raise it above the idle level if noise triggers notes, or lower it if quiet notes disappear.
 6. Choose **Disconnect** to release the input.
 
 Monitoring starts muted on each connection and device change. It plays the selected input through the browser's current audio output. The noise gate only affects detection. For a consistent monitoring channel, select the input your guitar is plugged into.
@@ -40,7 +40,9 @@ Press **0** while connected to use Auto. Let strings ring as you pick the next o
 
 When multiple pitches are ringing, the pitch meter switches to a chord display. It shows the pitches and names common triads, suspended chords and sevenths, including inversions. Unrecognized combinations show the number of notes. The app looks for a compact fingering with a separate string per pitch. A string lock, the tuner and profile training use single-note detection.
 
-A browser model compares 110 ms of sound with the preceding spectrum. It estimates which pitches are present and which were just picked. Picks close together in a strum can register in a different order. Fast repeats, quiet notes behind louder notes and distortion can lead to missed or extra detections. Two strings playing the same pitch together register as one pitch.
+A browser model compares 110 ms of sound with the preceding spectrum. It estimates which pitches are present and which were just picked. To hear a new string over a ringing bass, the detector also subtracts the earlier spectrum and checks whether the new peaks fit the harmonics of one note.
+
+Picks close together in a strum can register in a different order. Fast repeats, quiet notes behind louder notes and distortion can lead to missed or extra detections. Two strings playing the same pitch together register as one pitch.
 
 ## Tune before playing
 
@@ -50,7 +52,7 @@ The tuner compares the measured pitch with the open string using A4 at 440 Hz. E
 
 ## Reading the position
 
-A pitch can occur in several places. For example, E4 can be played on the open first string, at fret 5 of the second string, or at fret 9 of the third string. For a single note, Auto shows the pitch first and waits up to about 80 ms to choose one fingering. The display lists the other possible positions.
+A pitch can occur in several places. For example, E4 can be played on the open first string, at fret 5 of the second string, or at fret 9 of the third string. Auto takes up to about 80 ms to choose a fingering for an ambiguous single note. It shows the pitch first after silence and keeps the previous marker visible between consecutive notes. The display lists the other possible positions.
 
 For ambiguous pitches, a nearest-neighbor classifier checks the relative strength and spacing of up to 14 overtones in a 130 ms window. Auto considers the last five fingerings. When they establish a compact hand position, it takes two consistent timbre matches to move away if the note also fits that position. A pause clears this preference. Adjacent semitones must last at least 70 ms to count as new notes, which can miss very fast chromatic passages.
 
