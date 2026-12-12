@@ -33,7 +33,10 @@
       </div>
       <div class="row lower">
         <button id="demo" class="surface" title="Play or pause demo (D)"><i data-icon="player-play"></i><span>Play demo</span></button>
-        <div id="signal" hidden><span id="meter"></span><span id="level"></span></div>
+        <div id="signal" hidden>
+          <button id="monitor" class="surface" aria-label="Monitor input" aria-pressed="false" title="Monitor input (M)"></button>
+          <span id="meter"></span><span id="level"></span>
+        </div>
         <div class="hint"><i data-icon="hand-move"></i>Drag to rotate<b></b><i data-icon="mouse"></i>Scroll to zoom</div>
         <div class="group zoom">
           <button id="minus" title="Zoom out (-)" aria-label="Zoom out"><i data-icon="minus"></i></button>

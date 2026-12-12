@@ -147,6 +147,16 @@ h2 { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacin
 #status { font-size:13px; text-align:center; padding-top:12px; color:#646660 }
 #status:empty { display:none }
 #signal { display:flex; align-items:center; gap:10px }
+#monitor[aria-pressed=true] { color:#b54419; background:#ffede3; border-color:#ffc5b1 }
+dialog label.listen { display:flex; align-items:center; margin-bottom:0 }
+.listen input { width:17px; height:17px; margin:0 }
+.listen + p { font-size:13px; margin:5px 0 12px 25px }
+@media (max-width:940px) {
+  #monitor { padding:0; width:40px }
+  #monitor span { display:none }
+  #meter { width:45px }
+}
+@media (max-width:380px) { #meter { display:none } }
 #meter { display:block; width:80px; height:8px; background:linear-gradient(to right,var(--orange) var(--level),#dededa var(--level)); border-radius:6px }
 body.expanded header,body.expanded .readout { display:none }
 body.expanded main { padding-bottom:0 }

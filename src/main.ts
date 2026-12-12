@@ -9,7 +9,7 @@ import { FingeringTracker } from './fingering.ts'
 const get = (id: string) => document.getElementById(id)!
 const icons = import.meta.glob<string>(
   [
-    '/node_modules/@tabler/icons/icons/outline/{waveform,keyboard,settings,cube,layout-columns,adjustments,chevron-down,hand-move,mouse,plus,minus,rotate-2,maximize,arrows-minimize,trash,x}.svg',
+    '/node_modules/@tabler/icons/icons/outline/{waveform,keyboard,settings,cube,layout-columns,adjustments,chevron-down,hand-move,mouse,plus,minus,rotate-2,maximize,arrows-minimize,trash,x,headphones,headphones-off}.svg',
     '/node_modules/@tabler/icons/icons/filled/{player-play,player-pause}.svg',
   ],
   { eager: true, query: '?raw', import: 'default' },
@@ -84,6 +84,8 @@ let tracker = new Tracker()
 let hand = new FingeringTracker()
 let firstFret = -1
 let connecting = false
+let monitoring = false
+let volume = 35
 
 function audio() {
   context ??= new AudioContext({ latencyHint: 'interactive' })
@@ -365,13 +367,32 @@ function onFrame(frequency: number | null, level: number, time: number) {
   updatePitch(midi, frequency)
 }
 
+function setMonitoring(enabled: boolean) {
+  monitoring = enabled && !!input
+  if (monitoring) audio()
+  input?.monitor(monitoring ? volume / 100 : 0)
+  get('monitor').setAttribute('aria-pressed', String(monitoring))
+  get('monitor').innerHTML =
+    icon(monitoring ? 'headphones' : 'headphones-off') +
+    '<span>Monitor ' +
+    (monitoring ? 'on' : 'off') +
+    '</span>'
+  const listen = content.querySelector<HTMLInputElement>('#listen')
+  if (listen) {
+    listen.checked = monitoring
+    get('volume-control').hidden = !monitoring
+  }
+}
+
 function updateMode() {
   get('connect').querySelector('span')!.textContent = input ? 'Disconnect' : 'Connect input'
   get('mode').textContent = input ? 'Live' : 'Demo'
   get('demo').hidden = !!input
   get('signal').hidden = !input
+  get('monitor').hidden = !input
 }
 function disconnect() {
+  setMonitoring(false)
   training = undefined
   profile = []
   input?.stop()
@@ -405,6 +426,7 @@ async function connect(deviceId?: string) {
     next.gate = gate
     input?.stop()
     input = next
+    setMonitoring(false)
     stream.getAudioTracks()[0].onended = () => {
       if (input === next) {
         disconnect()
@@ -445,7 +467,10 @@ async function settings() {
   open(
     'Input settings',
     (active
-      ? '<label>Audio interface<select id="device"></select></label><label>Input channel<select id="channel"></select></label>'
+      ? '<label>Audio interface<select id="device"></select></label><label>Input channel<select id="channel"></select></label>' +
+        '<label class="listen"><input type="checkbox" id="listen"> Hear live guitar <kbd>M</kbd></label>' +
+        '<p>Use headphones to avoid feedback. Leave this off if your interface already monitors the input.</p>' +
+        '<label id="volume-control"><span>Monitor volume <output id="volume-value"></output></span><input type="range" id="monitor-volume" min="0" max="100"></label>'
       : '<p>Connect your input to choose an audio interface and channel. Your audio stays in this browser.</p>') +
       '<label>Position tracking<select id="lock"></select></label>' +
       '<p>Auto uses timbre and recent fingerings. For scales, choose a four-fret range. Play one note at a time.</p>' +
@@ -458,6 +483,18 @@ async function settings() {
       '<button class="primary" id="done">Done</button>',
   )
   if (active) {
+    const listen = get('listen') as HTMLInputElement
+    const slider = get('monitor-volume') as HTMLInputElement
+    listen.checked = monitoring
+    slider.value = String(volume)
+    get('volume-value').textContent = volume + '%'
+    get('volume-control').hidden = !monitoring
+    listen.onchange = () => setMonitoring(listen.checked)
+    slider.oninput = () => {
+      volume = Number(slider.value)
+      get('volume-value').textContent = volume + '%'
+      active.monitor(monitoring ? volume / 100 : 0)
+    }
     const device = get('device') as HTMLSelectElement
     const track = active.stream.getAudioTracks()[0]
     for (const item of devices.filter((d) => d.kind === 'audioinput')) {
@@ -539,6 +576,7 @@ const actions = [
     run: () => (input ? disconnect() : void connect()),
   },
   { id: 'demo', key: 'd', name: 'Play or pause demo', run: toggleDemo },
+  { id: 'monitor', key: 'm', name: 'Monitor live input', run: () => setMonitoring(!monitoring) },
   { id: 'full', key: 'g', name: 'Full guitar', run: () => setView(false) },
   { id: 'neck', key: 'n', name: 'Fretboard', run: () => setView(true) },
   { id: 'expand', key: 'f', name: 'Toggle expanded view', run: expand },
@@ -574,6 +612,7 @@ function commands() {
     results.replaceChildren()
     for (const action of actions) {
       if (action.id === 'demo' && input) continue
+      if (action.id === 'monitor' && !input) continue
       if (!action.name.toLowerCase().includes(search.value.toLowerCase())) continue
       const button = document.createElement('button')
       button.className = 'command'
@@ -596,6 +635,20 @@ function commands() {
 }
 for (const action of actions) get(action.id).onclick = action.run
 document.addEventListener('keydown', (e) => {
+  if (
+    dialog.open &&
+    input &&
+    !e.altKey &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !content.querySelector('input[type=search]')
+  ) {
+    if (e.key.toLowerCase() === 'm') {
+      e.preventDefault()
+      if (!e.repeat) setMonitoring(!monitoring)
+      return
+    }
+  }
   if (
     dialog.open ||
     e.altKey ||

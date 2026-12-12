@@ -3,7 +3,8 @@ import { Spectrum } from './timbre.ts'
 
 export class AudioInput {
   private source: MediaStreamAudioSourceNode
-  private channels: { analyser: AnalyserNode; data: Float32Array<ArrayBuffer> }[]
+  private channels: { analyser: AnalyserNode; data: Float32Array<ArrayBuffer>; send: GainNode }[]
+  private output: GainNode
   private detector = new Detector()
   private spectrum: Spectrum
   private selected?: Float32Array
@@ -17,6 +18,9 @@ export class AudioInput {
     readonly stream: MediaStream,
   ) {
     this.source = context.createMediaStreamSource(stream)
+    this.output = context.createGain()
+    this.output.gain.value = 0
+    this.output.connect(context.destination)
     this.spectrum = new Spectrum(context.sampleRate)
     this.pitchWindow = Math.min(32768, 2 ** Math.ceil(Math.log2(context.sampleRate * 0.041)))
     const count = Math.min(32, stream.getAudioTracks()[0].getSettings().channelCount || 1)
@@ -26,12 +30,19 @@ export class AudioInput {
       const analyser = context.createAnalyser()
       analyser.fftSize = Math.min(32768, 2 ** Math.ceil(Math.log2(this.spectrum.length)))
       split.connect(analyser, i)
-      return { analyser, data: new Float32Array(analyser.fftSize) }
+      const send = context.createGain()
+      send.gain.value = 0
+      analyser.connect(send).connect(this.output)
+      return { analyser, data: new Float32Array(analyser.fftSize), send }
     })
   }
 
   get count() {
     return this.channels.length
+  }
+
+  monitor(volume: number) {
+    this.output.gain.setTargetAtTime(volume, this.output.context.currentTime, 0.005)
   }
 
   timbre(frequency: number) {
@@ -55,7 +66,14 @@ export class AudioInput {
           selected = channel
         }
       }
-      this.selected = selected.data
+      // Route the mono signal directly, independent of the pitch gate and frame rate.
+      if (this.selected !== selected.data) {
+        const now = this.output.context.currentTime
+        for (const channel of this.channels) {
+          channel.send.gain.setTargetAtTime(channel === selected ? 1 : 0, now, 0.003)
+        }
+        this.selected = selected.data
+      }
       const frequency = this.detector.detect(
         selected.data.subarray(-this.pitchWindow),
         this.source.context.sampleRate,
@@ -68,6 +86,7 @@ export class AudioInput {
 
   stop() {
     cancelAnimationFrame(this.raf)
+    this.output.disconnect()
     this.source.disconnect()
     this.stream.getTracks().forEach((track) => track.stop())
   }
