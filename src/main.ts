@@ -3,7 +3,8 @@ import { GuitarSampler } from './sampler.ts'
 import { classify, prompts, type Example } from './timbre.ts'
 import references from './references.json'
 import { createView } from './view.ts'
-import { Tracker, positions, pitch, frets, hz, nameOf, octave, tunings, type Position } from './music.ts'
+import { Tracker, pitch, frets, hz, nameOf, octave, tunings, type Position } from './music.ts'
+import { FingeringTracker } from './fingering.ts'
 
 const get = (id: string) => document.getElementById(id)!
 const icons = import.meta.glob<string>(
@@ -80,7 +81,8 @@ let selected = riff[cursor]
 let lock = -1,
   gate = -52
 let tracker = new Tracker()
-let previous: Position | undefined
+let hand = new FingeringTracker()
+let firstFret = -1
 let connecting = false
 
 function audio() {
@@ -166,7 +168,14 @@ function expand() {
   button.setAttribute('aria-label', button.title)
 }
 
+function rangeName(start: number) {
+  return 'Frets ' + start + ' to ' + (start + 3)
+}
 function waiting() {
+  if (firstFret >= 0) {
+    get('status').textContent = rangeName(firstFret) + ' selected. Press 0 for Auto.'
+    return
+  }
   get('status').textContent =
     lock < 0
       ? profile.length
@@ -175,18 +184,19 @@ function waiting() {
       : 'Listening on string ' + (6 - lock) + '.'
 }
 function resetTracking() {
-  previous = undefined
+  hand = new FingeringTracker()
   pending = undefined
   tracker = new Tracker()
   render()
   waiting()
 }
-function chooseString(index: number) {
+function chooseString(index: number, start = -1) {
   lock = index
+  firstFret = start
   if (input) resetTracking()
 }
 
-let pending: { options: Position[]; since: number } | undefined
+let pending: { options: Position[]; since: number; midi: number; frequency: number } | undefined
 let profile: Example[] = []
 let training: Example[] | undefined
 let stableSince: number | undefined
@@ -288,23 +298,50 @@ function learn(frequency: number | null, time: number) {
   }
 }
 
-function showPosition(options: Position[], midi: number, frequency: number, method = 'Estimated position') {
-  previous = options[0]
-  const others = options.slice(1).map((p) => 'string ' + (6 - p.index) + ', fret ' + p.fret)
-  get('status').textContent = !previous
-    ? 'Outside the range of ' + (lock < 0 ? 'this tuning.' : 'string ' + (6 - lock) + '.')
-    : others.length
-      ? method + '. Also playable on ' + others.join(' · ')
-      : lock < 0
-        ? 'One position in this tuning.'
-        : 'Locked to string ' + (6 - lock) + '.'
-  render(previous, midi, frequency)
+function showPosition(options: Position[], midi: number, frequency: number, match?: Position) {
+  const selected = hand.choose(options, match)
+  const others = options
+    .filter((p) => p !== selected)
+    .map((p) => 'string ' + (6 - p.index) + ', fret ' + p.fret)
+  const method =
+    match && selected === match
+      ? profile.length
+        ? 'Estimated from your guitar'
+        : 'Estimated from timbre'
+      : 'Estimated position'
+  get('status').textContent =
+    firstFret >= 0
+      ? selected
+        ? rangeName(firstFret) + ' selected.'
+        : 'Outside frets ' + firstFret + ' to ' + (firstFret + 3) + '.'
+      : !selected
+        ? 'Outside the range of ' + (lock < 0 ? 'this tuning.' : 'string ' + (6 - lock) + '.')
+        : others.length
+          ? method + '. Also playable on ' + others.join(' · ')
+          : lock < 0
+            ? 'One position in this tuning.'
+            : 'Locked to string ' + (6 - lock) + '.'
+  render(selected, midi, frequency)
+}
+
+function finishPending(time: number, incoming?: number) {
+  if (!pending) return
+  const { options, midi, frequency, since } = pending
+  // Wait for the attack to fill the spectrum before displaying one fingering.
+  // A shorter note still gets a position before the next attack or release.
+  if (incoming === midi && time - since < 80) return
+  pending = undefined
+  const sample = time - since >= 60 ? input?.timbre(frequency) : null
+  const match = sample ? classify(sample, options, profile.length ? profile : references) : undefined
+  showPosition(options, midi, frequency, match)
 }
 
 function onFrame(frequency: number | null, level: number, time: number) {
   get('meter').style.setProperty('--level', Math.max(0, Math.min(100, (level + 72) / 0.72)) + '%')
   get('level').textContent = Math.round(level) + ' dB'
   if (training) return learn(frequency, time)
+  const incoming = frequency ? Math.round(pitch(frequency)) : undefined
+  finishPending(time, incoming)
   const last = tracker.current
   tracker.update(frequency, time)
   const midi = tracker.current
@@ -315,27 +352,17 @@ function onFrame(frequency: number | null, level: number, time: number) {
     }
     return
   }
-  if (!frequency || Math.round(pitch(frequency)) !== midi) return
+  if (!frequency || incoming !== midi) return
   if (midi !== last) {
     remember(midi)
-    const options = positions(midi, tuning, lock, previous)
-    pending = options.length > 1 ? { options, since: time } : undefined
-    return showPosition(options, midi, frequency)
+    const options = hand.candidates(midi, tuning, lock, time, firstFret)
+    if (options.length <= 1) return showPosition(options, midi, frequency)
+    pending = { options, since: time, midi, frequency }
+    get('status').textContent = 'Estimating string…'
+    return render(undefined, midi, frequency)
   }
+  if (pending) pending.frequency = frequency
   updatePitch(midi, frequency)
-  if (!pending || time - pending.since < 95) return
-  const { options } = pending
-  pending = undefined
-  const sample = input?.timbre(frequency)
-  if (!sample) return
-  const match = classify(sample, options, profile.length ? profile : references)
-  if (match)
-    showPosition(
-      [match, ...options.filter((p) => p !== match)],
-      midi,
-      frequency,
-      profile.length ? 'Estimated from your guitar' : 'Estimated from timbre',
-    )
 }
 
 function updateMode() {
@@ -420,8 +447,8 @@ async function settings() {
     (active
       ? '<label>Audio interface<select id="device"></select></label><label>Input channel<select id="channel"></select></label>'
       : '<p>Connect your input to choose an audio interface and channel. Your audio stays in this browser.</p>') +
-      '<label>String detection<select id="lock"></select></label>' +
-      '<p>Auto compares overtones on playable strings and uses nearby notes when the match is unclear. Play one note at a time.</p>' +
+      '<label>Position tracking<select id="lock"></select></label>' +
+      '<p>Auto uses timbre and recent fingerings. For scales, choose a four-fret range. Play one note at a time.</p>' +
       (active
         ? '<div class="row"><button class="surface" id="train"></button><button id="forget">Forget profile</button></div>'
         : '') +
@@ -476,8 +503,17 @@ async function settings() {
   tuning.forEach((n, i) =>
     strings.add(new Option('String ' + (6 - i) + ' (' + nameOf(n) + octave(n) + ')', String(i))),
   )
-  strings.value = String(lock)
-  strings.onchange = () => chooseString(Number(strings.value))
+  const ranges = document.createElement('optgroup')
+  ranges.label = 'Fret range'
+  for (let start = 0; start <= frets - 3; start++) {
+    ranges.append(new Option(rangeName(start), 'range-' + start))
+  }
+  strings.append(ranges)
+  strings.value = firstFret >= 0 ? 'range-' + firstFret : String(lock)
+  strings.onchange = () => {
+    if (strings.value.startsWith('range-')) chooseString(-1, Number(strings.value.slice(6)))
+    else chooseString(Number(strings.value))
+  }
   const slider = get('gate') as HTMLInputElement
   function threshold() {
     gate = Number(slider.value)
