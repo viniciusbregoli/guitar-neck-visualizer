@@ -79,7 +79,25 @@ node scripts/evaluate.ts
 uv run scripts/train-polyphony.py /path/to/P1_singlenotes/audio/directinput/directinput_allsinglenotes.wav /path/to/P2_singlenotes/audio/directinput/directinput_allsinglenotes.wav /path/to/P2_singlenotes/audio/micamp/micamp_allsinglenotes.wav
 ```
 
-The last command rebuilds the bundled polyphonic model with uv and PyTorch. Its frame score measures generated mixtures. Playing the app needs neither Python nor the training data.
+The last command builds the base polyphonic model with uv and PyTorch. Its frame score measures generated mixtures. Playing the app needs neither Python nor the training data.
+
+### Personal recording
+
+The bundled network starts with the base weights. Its final layer was fine-tuned for three epochs on mixtures built from 22 isolated notes, with synthetic tones for pitches beyond their range. The hidden layers stay fixed. During training, the original model also supplies targets on generic mixtures to preserve its responses to other sounds.
+
+In E Standard, Auto supplements the two Guitar-TECHS players with 18 timbre examples from the same take. A saved browser profile still takes precedence for string selection. The four extra E4 plucks had known pitches but unconfirmed strings, so they only contributed to pitch training.
+
+The original take stays outside the repo. To reproduce the personalized assets, set `FRETLINE_TAKE` to its path and run these commands from the project root. Both training commands replace their respective bundled assets.
+
+```sh
+base=$(mktemp)
+git show da9dc22:src/polyphony.bin > "$base"
+node scripts/guitar-data.ts personal "$FRETLINE_TAKE" scripts/isolated-notes.csv
+uv run scripts/train-polyphony.py --fine-tune "$base" "$FRETLINE_TAKE" scripts/isolated-notes.csv
+node --test tests/replay-recording.ts
+```
+
+For a different recording, supply a matching CSV with columns `seconds,midi,string`. Mark the start of each isolated pluck, leave at least 250 ms of audio after it and leave the string blank if unknown. Strings run from 6 (low E) to 1 (high E). The replay tests use the original take's arpeggios, repeats and strums. These passages were used to compare training runs and were excluded from weight updates. A separate take is needed to measure performance on new playing.
 
 The string classifier evaluation uses known pitches and treats each note as an isolated event. It tests each player against the other player's examples and separately against their own 30 calibration notes. The latter run excludes those training frets. The baseline chooses the lowest playable fret. The combined result includes that fallback when the classifier abstains. These checks do not measure live pitch tracking or performance on another instrument.
 
