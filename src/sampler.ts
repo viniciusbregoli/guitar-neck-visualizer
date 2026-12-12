@@ -15,7 +15,7 @@ export class GuitarSampler {
     this.voice = undefined
   }
 
-  async play(context: AudioContext, position: Position, tuning: number[]) {
+  async play(context: AudioContext, position: Position, tuning: number[], destination: AudioNode) {
     this.stop()
     const id = this.request
     const { index, fret } = position
@@ -40,7 +40,7 @@ export class GuitarSampler {
     source.playbackRate.value = 2 ** ((tuning[index] - tunings['E Standard'][index]) / 12)
     const gain = context.createGain()
     gain.gain.value = 0.6
-    source.connect(gain).connect(context.destination)
+    source.connect(gain).connect(destination)
     this.voice = { source, gain }
     source.onended = () => {
       if (this.voice?.source === source) this.voice = undefined

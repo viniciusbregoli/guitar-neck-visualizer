@@ -178,9 +178,7 @@ dialog label.listen { display:flex; align-items:center; margin-bottom:0 }
 @media (max-width:940px) {
   #monitor { padding:0; width:40px }
   #monitor span { display:none }
-  #meter { width:45px }
 }
-@media (max-width:380px) { #meter { display:none } }
 #meter { display:block; width:80px; height:8px; background:linear-gradient(to right,var(--orange) var(--level),#dededa var(--level)); border-radius:6px }
 body.expanded header,body.expanded .readout { display:none }
 body.expanded main { padding-bottom:0 }
@@ -284,9 +282,6 @@ kbd { font:500 12px var(--mono); border:1px solid #deded9; border-radius:6px; pa
 #tuner-progress { font-size:14px; font-weight:600 }
 .tuner-actions { gap:10px }
 .tuner-actions .primary { margin-top:0 }
-@media (max-width:1120px) { #signal:not([hidden]) + .hint { display:none } }
-@media (max-width:475px) { #signal #meter { display:none } #signal { gap:5px } }
-@media (max-width:360px) { #signal #level { display:none } }
 
 .sustained {
   position:absolute;
@@ -310,4 +305,128 @@ kbd { font:500 12px var(--mono); border:1px solid #deded9; border-radius:6px; pa
   #chord-panel { grid-column:1/-1; grid-row:2; border:0; display:flex; align-items:center; gap:15px }
   #chord { margin:0 }
   #tones { margin-left:auto; text-align:right }
+}
+
+.playback,#input-level { display:flex; align-items:center; gap:10px }
+#effects b { font:500 11px var(--mono); background:#e6e6e1; color:#555750; padding:2px 5px; border-radius:5px }
+#effects.active,#fx-play[aria-pressed=true] { color:#165f54; background:#e7f5ef; border-color:#abd9cc }
+#effects.active b { background:#16675f; color:white }
+dialog:has(#pedalboard) { width:min(994px,95%); background:#fafaf7; padding:20px 26px 18px }
+#pedalboard { --ink:#30332f }
+.fx-bar,.fx-bottom { display:flex; gap:10px; align-items:center }
+.fx-bar select { width:auto; cursor:pointer; margin-right:auto; background:white; font-size:14px }
+#bypass[aria-pressed=true] { color:#b54419; background:#ffede3; border-color:#ffc5b1 }
+#fx-play { min-width:166px }
+.pedals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:13px; margin:20px 0 }
+.pedal {
+  border-radius:15px;
+  border:1px solid color-mix(in srgb,var(--accent) 23%,#dedfda);
+  background:linear-gradient(#ffffff52,transparent),color-mix(in srgb,var(--accent) 8%,white);
+  padding:7px 10px 17px;
+  box-shadow:inset 0 1px 1px #fff9,inset 0 -3px 0 #00000008,0 2px 3px #00000005;
+}
+#pedal-preamp { --accent:#ac5426 }
+#pedal-overdrive { --accent:#217354 }
+#pedal-distortion { --accent:#ba3d30 }
+#pedal-equalizer { --accent:#236c80 }
+#pedal-delay { --accent:#445bbc }
+#pedal-reverb { --accent:#79479f }
+.pedal button { width:100%; padding:0 6px; border-radius:8px; font-size:16px; font-weight:730; letter-spacing:-.35px }
+.pedal button:hover { background:#00000008 }
+.pedal kbd { color:var(--accent); background:#ffffff8c; border-color:#0001; padding:2px 5px }
+.switch { margin-left:auto; background:#91948f; border-radius:20px; width:32px; height:18px; padding:3px; box-shadow:inset 0 1px 3px #0002 }
+.switch::before { content:''; display:block; width:12px; height:12px; border-radius:50%; background:linear-gradient(white,#e6e5e3); box-shadow:0 1px 3px #0006 }
+[aria-pressed=true] .switch { background:var(--accent) }
+[aria-pressed=true] .switch::before { transform:translateX(14px) }
+.pedal:has([aria-pressed=true]) { border-color:var(--accent); background:linear-gradient(#ffffff52,transparent),color-mix(in srgb,var(--accent) 14%,white) }
+.bypassed .pedals { filter:grayscale(1) }
+.knobs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:7px }
+label.dial { justify-items:center; gap:2px; font-size:12px; margin:0; color:var(--ink); user-select:none }
+.dial output { font:500 12px var(--mono); color:var(--accent) }
+.dial-face { position:relative; width:min(100%,88px); aspect-ratio:1; border-radius:50%; margin-bottom:3px }
+.dial-face::before,.dial-face::after,.knob,.knob::before,.knob::after,.pointer { content:''; position:absolute; border-radius:50% }
+.dial-face::before {
+  inset:0;
+  background:repeating-conic-gradient(from 224deg,#29292499 0 1.8deg,transparent 2deg 9deg);
+  mask:conic-gradient(from 223deg,black 0 274deg,transparent 0),radial-gradient(circle,transparent 63%,#000 64% 69%,transparent 70%);
+  mask-composite:intersect;
+}
+.dial-face::after {
+  inset:7%;
+  background:conic-gradient(from 225deg,var(--accent) var(--turn),#20211f25 0 270deg,transparent 0);
+  mask:radial-gradient(circle,transparent 62%,black 64% 68%,transparent 70%);
+}
+.knob {
+  inset:14%;
+  background:linear-gradient(160deg,#323435,#08090b 66%);
+  box-shadow:0 1px 1px #000c,1px 3px 4px #0005,2px 6px 7px #23181038,inset 0 -2px 1px #070708;
+}
+.knob::before {
+  inset:0 1px 4px;
+  background:
+    linear-gradient(160deg,#ffffff42,transparent 35%,#0009),
+    repeating-conic-gradient(#0b0b0c 0deg,#525252 2.5deg,#202224 5deg,#090909 7.5deg);
+  box-shadow:inset 0 1px 1px #fff6,0 1px 1px #0009;
+}
+.knob::after {
+  inset:7% 8% 14%;
+  background:
+    repeating-radial-gradient(circle,#fff1 0 .45px,#0002 .65px 1px,transparent 1.35px 1.6px),
+    conic-gradient(from 14deg,#37393a,#646769 38deg,#353739 70deg,#1c1e1f 104deg,#4f5253 143deg,#292b2b 184deg,#424446 230deg,#2a2c2e 260deg,#737679 307deg,#37393a);
+  box-shadow:inset 0 1px 1px #fff9,inset 0 -1px 1px #000d,0 0 0 1px #090a0b,0 2px 2px #0008;
+}
+.pointer {
+  inset:3% 4% 10%;
+  z-index:1;
+  transform:rotate(calc(var(--turn) - 135deg));
+}
+.pointer::before {
+  content:'';
+  display:block;
+  width:6%;
+  height:36%;
+  margin:0 auto;
+  background:#fffdf3;
+  border-radius:1px;
+  box-shadow:0 0 0 1px #171816,0 1px 2px #0009,inset 0 -1px 1px #bfbab6;
+}
+.dial:active .pointer::before { box-shadow:0 0 3px white,0 0 1px #000 }
+.dial-face:focus-within { outline:2px solid var(--accent); outline-offset:1px }
+.dial input { position:absolute; z-index:2; inset:0; margin:0; width:100%; height:100%; opacity:0; cursor:ns-resize; touch-action:none }
+.fx-bottom { justify-content:space-between }
+.fx-bottom .primary { margin:0; width:auto; padding-inline:26px }
+.fx-bottom label { display:flex; align-items:center; margin:0; font-size:13px }
+.fx-bottom output { width:4ch; font:500 12px var(--mono) }
+#pedalboard p { margin:12px 0 0; color:#676961; font-size:13px; text-align:center }
+@media (max-width:1420px) {
+  .playback:has(#signal:not([hidden])) + .hint { display:none }
+}
+@media (max-width:940px) {
+  .playback + .hint { display:none }
+}
+@media (max-width:760px) {
+  dialog:has(#pedalboard) { padding:12px 16px 16px }
+  .pedals { grid-template-columns:repeat(2,minmax(0,1fr)); margin:14px 0 }
+  .fx-bar kbd,#input-level #meter { display:none }
+  #fx-play { min-width:0 }
+  .playback,#signal { gap:5px }
+  #effects { padding:0 10px; gap:5px }
+}
+@media (max-width:545px) {
+  .pedals { grid-template-columns:1fr; gap:10px }
+  .pedal { padding:4px 12px 12px }
+  .knobs { margin-top:2px }
+  .fx-bar { display:grid; grid-template-columns:1fr 1fr; gap:6px; position:sticky; top:-12px; background:#fafaf7; padding:7px 0; z-index:3 }
+  .fx-bar select { grid-row:2; grid-column:1/-1; width:100% }
+  .fx-bottom { flex-wrap:wrap }
+  .fx-bottom label { order:-1; width:100%; justify-content:space-between }
+  .fx-bottom input { min-width:0; flex:1 }
+  .playback:has(#signal:not([hidden])) #effects span { display:none }
+  #tuner { padding:0 9px }
+  #effects b { display:none }
+}
+@media (max-width:395px) {
+  #input-level,#effects span,#demo i { display:none }
+  #demo { padding:0 9px }
+  .zoom button { width:29px }
 }

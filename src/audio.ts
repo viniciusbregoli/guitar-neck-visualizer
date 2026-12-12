@@ -1,9 +1,11 @@
 import { Detector } from './music.ts'
+import { Effects, type EffectsSettings } from './effects.ts'
 import { Spectrum } from './timbre.ts'
 
 export const defaultGate = -68
 
 export class AudioInput {
+  readonly effects: Effects
   private source: MediaStreamAudioSourceNode
   private channels: { analyser: AnalyserNode; data: Float32Array<ArrayBuffer>; send: GainNode }[]
   private output: GainNode
@@ -18,11 +20,15 @@ export class AudioInput {
   constructor(
     context: AudioContext,
     readonly stream: MediaStream,
+    settings: EffectsSettings,
   ) {
     this.source = context.createMediaStreamSource(stream)
     this.output = context.createGain()
     this.output.gain.value = 0
     this.output.connect(context.destination)
+    this.effects = new Effects(context, settings)
+    this.effects.input.gain.value = 0
+    this.effects.output.connect(this.output)
     this.spectrum = new Spectrum(context.sampleRate)
     this.pitchWindow = Math.min(32768, 2 ** Math.ceil(Math.log2(context.sampleRate * 0.041)))
     const count = Math.min(32, stream.getAudioTracks()[0].getSettings().channelCount || 1)
@@ -34,7 +40,7 @@ export class AudioInput {
       split.connect(analyser, i)
       const send = context.createGain()
       send.gain.value = 0
-      analyser.connect(send).connect(this.output)
+      analyser.connect(send).connect(this.effects.input)
       return { analyser, data: new Float32Array(analyser.fftSize), send }
     })
   }
@@ -48,7 +54,11 @@ export class AudioInput {
   }
 
   monitor(volume: number) {
-    this.output.gain.setTargetAtTime(volume, this.output.context.currentTime, 0.005)
+    const now = this.output.context.currentTime
+    // Muted playing must not feed the echo buffer. Mute the return as well
+    // so existing tails cannot keep sounding when monitoring is turned off.
+    this.effects.input.gain.setTargetAtTime(volume ? 1 : 0, now, 0.005)
+    this.output.gain.setTargetAtTime(volume, now, 0.005)
   }
 
   timbre(frequency: number) {
@@ -72,7 +82,7 @@ export class AudioInput {
           selected = channel
         }
       }
-      // Route the mono signal directly, independent of the pitch gate and frame rate.
+      // The analyser stays upstream of the pedals, even when monitoring is muted.
       if (this.selected !== selected.data) {
         const now = this.output.context.currentTime
         for (const channel of this.channels) {
@@ -92,6 +102,7 @@ export class AudioInput {
 
   stop() {
     cancelAnimationFrame(this.raf)
+    this.effects.disconnect()
     this.output.disconnect()
     this.source.disconnect()
     this.stream.getTracks().forEach((track) => track.stop())

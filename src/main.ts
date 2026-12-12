@@ -2,6 +2,8 @@ import modelUrl from './polyphony.bin?url'
 import { PluckTracker, Polyphony } from './polyphony.ts'
 import { chordName, voicing } from './chords.ts'
 import { AudioInput, defaultGate } from './audio.ts'
+import { Effects, isActive, pedals } from './effects.ts'
+import { loadEffects, pedalboardPanel, saveEffects, setupPedalboard } from './pedalboard.ts'
 import { GuitarSampler } from './sampler.ts'
 import { createTuner, tunerPanel } from './tuner.ts'
 import { classify, prompts, type Example } from './timbre.ts'
@@ -15,7 +17,7 @@ import { keyNotes, keyPositions, roots, type Mode } from './key.ts'
 const get = (id: string) => document.getElementById(id)!
 const icons = import.meta.glob<string>(
   [
-    '/node_modules/@tabler/icons/icons/outline/{waveform,keyboard,settings,cube,layout-columns,adjustments,chevron-down,hand-move,mouse,plus,minus,rotate-2,maximize,arrows-minimize,trash,x,headphones,headphones-off,music}.svg',
+    '/node_modules/@tabler/icons/icons/outline/{waveform,keyboard,settings,cube,layout-columns,adjustments,adjustments-horizontal,chevron-down,hand-move,mouse,plus,minus,rotate-2,maximize,arrows-minimize,trash,x,headphones,headphones-off,music}.svg',
     '/node_modules/@tabler/icons/icons/filled/{player-play,player-pause}.svg',
   ],
   { eager: true, query: '?raw', import: 'default' },
@@ -29,6 +31,8 @@ const standardExamples = [...personal, ...references]
 let tuning = tunings['E Standard']
 const view = createView(get('scene'), (p) => audition(p))
 const sampler = new GuitarSampler()
+const tone = loadEffects()
+let demoEffects: Effects | undefined
 const riff: Position[] = [
   [2, 5],
   [3, 4],
@@ -119,7 +123,12 @@ function preview(p: Position, sound = false) {
   render(p, midi, hz(midi))
   if (sound) {
     get('status').textContent = ''
-    sampler.play(audio(), p, tuning).catch(() => {
+    const ctx = audio()
+    if (!demoEffects) {
+      demoEffects = new Effects(ctx, tone)
+      demoEffects.output.connect(ctx.destination)
+    }
+    sampler.play(ctx, p, tuning, demoEffects.input).catch(() => {
       if (!input)
         get('status').textContent = 'Could not load the guitar recording. Try playing the note again.'
     })
@@ -128,12 +137,18 @@ function preview(p: Position, sound = false) {
 function demoButton(playing: boolean) {
   get('demo').innerHTML =
     '<i>' + icon(playing ? 'player-pause' : 'player-play') + '</i>' + (playing ? 'Pause demo' : 'Play demo')
+  updatePlayback()
 }
 function stopDemo() {
   sampler.stop()
   clearInterval(timer)
   timer = undefined
   demoButton(false)
+}
+function releaseDemo() {
+  stopDemo()
+  demoEffects?.disconnect()
+  demoEffects = undefined
 }
 function audition(p: Position) {
   if (input || connecting) return
@@ -143,13 +158,13 @@ function audition(p: Position) {
 function toggleDemo() {
   if (input || connecting) return
   if (timer) return stopDemo()
-  demoButton(true)
   function step() {
     cursor = (cursor + 1) % riff.length
     preview(riff[cursor], true)
   }
   step()
   timer = window.setInterval(step, 680)
+  demoButton(true)
 }
 riff.slice(0, cursor + 1).forEach((p) => preview(p))
 
@@ -524,6 +539,53 @@ function setMonitoring(enabled: boolean) {
     listen.checked = monitoring
     get('volume-control').hidden = !monitoring
   }
+  updatePlayback()
+}
+
+function updatePlayback() {
+  const play = get('fx-play')
+  if (!play) return
+  play.innerHTML = get(input ? 'monitor' : 'demo').innerHTML + '<kbd>' + (input ? 'M' : 'D') + '</kbd>'
+  play.setAttribute('aria-pressed', String(input ? monitoring : !!timer))
+}
+
+function bindVolume(sliderId: string, valueId: string) {
+  const slider = get(sliderId) as HTMLInputElement
+  const value = get(valueId)
+  slider.value = String(volume)
+  value.textContent = volume + '%'
+  slider.oninput = () => {
+    volume = slider.valueAsNumber
+    value.textContent = volume + '%'
+    input?.monitor(monitoring ? volume / 100 : 0)
+  }
+}
+
+function updateEffects() {
+  const button = get('effects')
+  const badge = button.querySelector('b')!
+  button.classList.toggle('active', isActive(tone))
+  const count = pedals.filter((name) => tone[name].on).length
+  badge.hidden = !count && !tone.bypass
+  badge.textContent = tone.bypass ? 'Off' : String(count)
+  button.title = 'Guitar effects (E) · ' + (tone.bypass ? 'Bypassed' : count + ' active') + ' · B to bypass'
+}
+updateEffects()
+
+function applyEffects() {
+  updateEffects()
+  input?.effects.update(tone)
+  demoEffects?.update(tone)
+  saveEffects(tone)
+}
+
+function openEffects() {
+  open('Guitar effects', pedalboardPanel(!!input))
+  setupPedalboard(get('pedalboard'), tone, applyEffects)
+  updatePlayback()
+  get('fx-play').onclick = () => (input ? setMonitoring(!monitoring) : toggleDemo())
+  if (input) bindVolume('fx-volume', 'fx-volume-value')
+  get('fx-done').onclick = () => dialog.close()
 }
 
 function updateMode() {
@@ -531,6 +593,7 @@ function updateMode() {
   get('mode').textContent = input ? 'Live' : 'Demo'
   get('demo').hidden = !!input
   get('signal').hidden = !input
+  get('input-level').hidden = !input
   get('monitor').hidden = !input
 }
 function disconnect() {
@@ -548,7 +611,7 @@ function disconnect() {
 
 async function connect(deviceId?: string) {
   if (connecting) return
-  stopDemo()
+  releaseDemo()
   connecting = true
   const button = get('connect') as HTMLButtonElement
   button.disabled = true
@@ -565,7 +628,7 @@ async function connect(deviceId?: string) {
         channelCount: { ideal: 2 },
       },
     })
-    const next = new AudioInput(ctx, stream)
+    const next = new AudioInput(ctx, stream, tone)
     if (!polyphony) {
       try {
         const response = await fetch(modelUrl)
@@ -637,17 +700,10 @@ async function settings() {
   )
   if (active) {
     const listen = get('listen') as HTMLInputElement
-    const slider = get('monitor-volume') as HTMLInputElement
+    bindVolume('monitor-volume', 'volume-value')
     listen.checked = monitoring
-    slider.value = String(volume)
-    get('volume-value').textContent = volume + '%'
     get('volume-control').hidden = !monitoring
     listen.onchange = () => setMonitoring(listen.checked)
-    slider.oninput = () => {
-      volume = Number(slider.value)
-      get('volume-value').textContent = volume + '%'
-      active.monitor(monitoring ? volume / 100 : 0)
-    }
     const device = get('device') as HTMLSelectElement
     const track = active.stream.getAudioTracks()[0]
     for (const item of devices.filter((d) => d.kind === 'audioinput')) {
@@ -734,6 +790,16 @@ const actions = [
   },
   { id: 'demo', key: 'd', name: 'Play or pause demo', run: toggleDemo },
   { id: 'monitor', key: 'm', name: 'Monitor live input', run: () => setMonitoring(!monitoring) },
+  { id: 'effects', key: 'e', name: 'Guitar effects', run: openEffects },
+  {
+    id: 'bypass',
+    key: 'b',
+    name: 'Bypass all effects',
+    run: () => {
+      tone.bypass = !tone.bypass
+      applyEffects()
+    },
+  },
   { id: 'tuner', key: 't', name: 'Open guitar tuner', run: openTuner },
   { id: 'full', key: 'g', name: 'Full guitar', run: () => setView(false) },
   { id: 'neck', key: 'n', name: 'Fretboard', run: () => setView(true) },
@@ -796,8 +862,21 @@ function commands() {
   }
   filter()
 }
-for (const action of actions) get(action.id).onclick = action.run
+for (const action of actions) get(action.id)?.addEventListener('click', action.run)
 document.addEventListener('keydown', (e) => {
+  if (dialog.open && get('pedalboard') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    const key = e.key.toLowerCase()
+    const pedal = pedals[Number(key) - 1]
+    if (key === 'e' || key === 'b' || key === (input ? 'm' : 'd') || pedal) {
+      e.preventDefault()
+      if (e.repeat) return
+      if (key === 'e') dialog.close()
+      else if (key === 'b') get('bypass').click()
+      else if (pedal) get('fx-' + pedal).click()
+      else get('fx-play').click()
+      return
+    }
+  }
   if (
     dialog.open &&
     input &&
@@ -856,6 +935,6 @@ document.addEventListener('keydown', (e) => {
   }
 })
 window.addEventListener('pagehide', () => {
-  stopDemo()
+  releaseDemo()
   if (input) disconnect()
 })

@@ -44,11 +44,16 @@
         <div id="marker" hidden><span id="label"></span></div>
       </div>
       <div class="row lower">
-        <button id="demo" class="surface" title="Play or pause demo (D)"><i data-icon="player-play"></i><span>Play demo</span></button>
-        <div id="signal" hidden>
-          <button id="monitor" class="surface" aria-label="Monitor input" aria-pressed="false" title="Monitor input (M)"></button>
-          <button id="tuner" class="surface" title="Open tuner (T)">Tuner</button>
-          <span id="meter"></span><span id="level"></span>
+        <div class="playback">
+          <button id="demo" class="surface" title="Play or pause demo (D)"><i data-icon="player-play"></i><span>Play demo</span></button>
+          <div id="signal" hidden>
+            <button id="monitor" class="surface" aria-label="Monitor input" aria-pressed="false" title="Monitor input (M)"></button>
+            <button id="tuner" class="surface" title="Open tuner (T)">Tuner</button>
+          </div>
+          <button id="effects" class="surface" aria-label="Guitar effects" title="Guitar effects (E)" aria-haspopup="dialog"><i data-icon="adjustments-horizontal"></i><span>Effects</span><b hidden></b></button>
+          <div id="input-level" hidden>
+            <span id="meter"></span><span id="level"></span>
+          </div>
         </div>
         <div class="hint"><i data-icon="hand-move"></i>Drag to rotate<b></b><i data-icon="mouse"></i>Scroll to zoom</div>
         <div class="group zoom">
