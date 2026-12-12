@@ -2,7 +2,7 @@
 
 # Fretline
 
-Fretline reads single notes from a guitar input and highlights the corresponding string and fret on a 3D guitar. Audio is processed in the browser. The app does not record, upload, or play back the live input.
+Fretline reads single notes from a guitar input and highlights the corresponding string and fret on a 3D guitar. It processes audio in the browser without recording or uploading your playing.
 
 ## Run locally
 
@@ -20,8 +20,17 @@ Open the localhost URL printed by Vite. Select **Play demo** or click a fret to 
 1. Plug the guitar into the instrument input and select the guitar's tuning in Fretline. The default is E standard with A4 at 440 Hz.
 2. Choose **Connect input** and allow microphone access. The browser uses this permission for audio interfaces too.
 3. Select the interface and channel. Auto listens to the loudest channel the browser provides. If the browser exposes only one channel, check the interface's input routing.
-4. Play one note at a time. Start with a direct signal and mute unused strings. Lower the noise gate if quiet notes disappear, or raise it if idle noise triggers notes.
-5. Choose **Disconnect** to release the input.
+4. To hear your guitar through the browser, use headphones and enable **Hear live guitar**. Adjust **Monitor volume** or press **M** to toggle monitoring. If you already hear the interface's direct monitor, leave browser monitoring off to avoid doubling.
+5. Play one note at a time. Start with a direct signal and mute unused strings. Lower the noise gate if quiet notes disappear, or raise it if idle noise triggers notes.
+6. Choose **Disconnect** to release the input.
+
+Monitoring starts muted on each connection and device change. It plays the selected input through the browser's current audio output. The noise gate only affects detection. For a consistent monitoring channel, select the input your guitar is plugged into.
+
+## Tune before playing
+
+While connected, press **T** or select **Tuner**. The same tuner opens before training. Pluck one open string at a time. Auto selects the nearest string in the current tuning. Select a string or press **1** through **6** to pin the target. Press **0** to return to Auto.
+
+The tuner compares the measured pitch with the open string using A4 at 440 Hz. Each string is marked in tune after staying within 5 cents of its target for 350 ms. Select **Done** to play or **Start training** to calibrate.
 
 ## Reading the position
 
@@ -35,7 +44,7 @@ Press **1** through **6** to lock to a known string while connected. String 1 is
 
 ## Train on your guitar
 
-Connect the interface, select your tuning and input channel, then open **Input settings > Train on my guitar**. Use the pickup and picking style you normally play with. Play each requested note once and let it ring until the prompt advances. Use **Redo previous** if you played the right pitch on the wrong string.
+Connect the interface, select your tuning and input channel, then open **Input settings > Train on my guitar**. Check the tuning and select **Start training**. Use the pickup and picking style you normally play with. Play each requested note once and let it ring until the prompt advances. Use **Redo previous** if you played the right pitch on the wrong string.
 
 The 30 prompts cover open strings and frets 5, 10, 15 and 20. Completing them switches detection to Auto and saves the measurements in this browser for the current device, channel and tuning. Canceling keeps any earlier profile. **Forget profile** restores the built-in examples. Retrain if you switch guitars or pickups.
 
