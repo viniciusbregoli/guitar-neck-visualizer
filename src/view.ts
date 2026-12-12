@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { makeGuitar, studio } from './guitar.ts'
 import { centerX, fretX, frets, spacing, stringY, type Position } from './music.ts'
+import type { KeyPosition } from './key.ts'
 
 export function createView(host: HTMLElement, onPick: (position: Position) => void) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true })
@@ -43,6 +44,33 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   function project(x: number,y: number,z: number) {
     const point = new T.Vector3(x,y,z).applyMatrix4(guitar.matrixWorld).project(camera)
     return {x:(1+point.x)*width/2, y:(1-point.y)*height/2}
+  }
+  const keyMap = host.querySelector<HTMLElement>('#key-map')!
+  let keyDots: { dot: HTMLElement, x: number, y: number }[] = []
+  function setKey(positions: KeyPosition[]) {
+    keyDots = positions.map(({index,fret,name,root}) => {
+      const dot = document.createElement('span')
+      dot.className = root ? 'root' : ''
+      dot.textContent = name
+      const x = centerX(fret)
+      return {dot,x,y:stringY(index,x)}
+    })
+    keyMap.replaceChildren(...keyDots.map(({dot}) => dot))
+    drawKey()
+  }
+  function drawKey() {
+    if (!keyDots.length) return
+    // Leave room between strings and between the two closest frets when tilted.
+    const gap = spacing(0) * Math.cos(pivot.rotation.x)
+    const step = (centerX(frets)-centerX(frets-1)) * Math.cos(pivot.rotation.y)
+    const size = Math.min(26, unit * Math.min(gap,step) * 0.9)
+    keyMap.style.setProperty('--dot', size+'px')
+    keyMap.classList.toggle('compact',size < 14)
+    for (const {dot,x,y} of keyDots) {
+      const point = project(x,y,1.28)
+      dot.style.left = point.x+'px'
+      dot.style.top = point.y+'px'
+    }
   }
   function overlay() {
     marker.hidden = !active
@@ -93,6 +121,7 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
       tick.style.left = p.x+'px'
       tick.style.top = p.y + (neck ? 14 : 10) +'px'
     }
+    drawKey()
     overlay()
   }
   function reset(fretboard = neck) {
@@ -147,7 +176,7 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   new ResizeObserver(draw).observe(host)
   draw()
   return {
-    rotate, reset, magnify,
+    rotate, reset, magnify, setKey,
     mark(position?: Position, note = '') {
       if (position === active && marker.dataset.note === note) return
       active = position
