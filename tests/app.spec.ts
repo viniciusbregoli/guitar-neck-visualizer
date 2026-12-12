@@ -264,6 +264,18 @@ async function recordedInput(page: Page) {
   })
 }
 
+test('detects a quiet interface signal with the default gate', async ({ page }) => {
+  const input = await recordedInput(page)
+  const result = await input.evaluate(({ note, step, byId, rate }) => {
+    const sample = note(5, 0).slice(0, Math.round(rate * 0.4))
+    const rms = Math.sqrt(sample.reduce((sum, x) => sum + x * x, 0) / sample.length)
+    const quiet = sample.map((x) => (x * 0.001) / rms)
+    for (let i = 1; i <= 24; i++) step(quiet, i)
+    return byId('recent').textContent
+  })
+  expect(result).toBe('A2')
+})
+
 test('shows one fingering per note during an ascending fifth-position run', async ({ page }) => {
   const input = await recordedInput(page)
   const run = [
@@ -288,7 +300,10 @@ test('shows one fingering per note during an ascending fifth-position run', asyn
         const samples = note(string, fret)
         for (let frame = 1; frame <= 24; frame++) {
           step(samples, frame)
-          if (byId('marker').hidden) continue
+          if (byId('marker').hidden) {
+            if (changes.length) throw new Error('Marker disappeared between notes')
+            continue
+          }
           const marker = byId('string').textContent![0] + '/' + byId('fret').textContent
           if (changes.at(-1) !== marker) changes.push(marker)
         }
