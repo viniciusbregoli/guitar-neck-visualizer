@@ -139,11 +139,16 @@ test('trains a local profile from the requested pitches and uses it after reconn
   await page.goto('/')
   await page.locator('#connect').click()
   await page.locator('#train').click()
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('Tune before training')
+  await expect(page.locator('#tuner-note')).toHaveText('G3')
+  await expect(page.locator('#tuner-progress')).toHaveText('1 of 6 in tune')
+  await page.locator('#start-training').click()
   await expect(page.locator('#feedback')).toContainText('Heard G3')
   await expect(page.locator('#progress')).toHaveText('1 of 30')
   await page.keyboard.press('Escape')
   await page.locator('#settings').click()
   await page.locator('#train').click()
+  await page.locator('#start-training').click()
   const { prompts } = await import('../src/timbre.ts')
   const { tunings, hz } = await import('../src/music.ts')
   for (const [i, p] of prompts.entries()) {
@@ -158,6 +163,44 @@ test('trains a local profile from the requested pitches and uses it after reconn
   await page.locator('#forget').click()
   await expect(page.locator('#train')).toHaveText('Train on my guitar')
   await expect(page.locator('#forget')).toBeHidden()
+})
+
+test('tunes open strings against the selected tuning and returns to detection', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = new AudioContext()
+      const out = ctx.createMediaStreamDestination()
+      const osc = ctx.createOscillator()
+      osc.frequency.value = 72
+      osc.connect(out)
+      osc.start()
+      document.addEventListener('pitch', (event) => {
+        osc.frequency.value = (event as CustomEvent).detail
+      })
+      return out.stream
+    }
+    navigator.mediaDevices.enumerateDevices = async () => []
+  })
+  await page.goto('/')
+  await page.locator('#tuning').selectOption('Drop D')
+  await page.locator('#connect').click()
+  await page.locator('#done').click()
+  await page.keyboard.press('t')
+  await expect(page.locator('#tuner-note')).toHaveText('D2')
+  await expect(page.locator('#tuner-direction')).toContainText('flat')
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('pitch', { detail: 75 })))
+  await expect(page.locator('#tuner-direction')).toContainText('sharp')
+  await page.keyboard.press('5')
+  await expect(page.locator('#tuner-note')).toHaveText('A2')
+  await page.keyboard.press('0')
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('pitch', { detail: 73.416 })))
+  await expect(page.locator('#tuner-direction')).toHaveText('In tune')
+  await expect(page.locator('#tuner-progress')).toHaveText('1 of 6 in tune')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#note')).toHaveText('D2')
+  await page.locator('#tuner').click()
+  await page.locator('#tuner-done').click()
+  await expect(page.locator('#tuner')).toBeFocused()
 })
 
 test('shows one fingering per note during an ascending fifth-position run', async ({ page }) => {
