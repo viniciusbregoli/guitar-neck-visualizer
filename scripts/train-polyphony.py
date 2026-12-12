@@ -4,6 +4,7 @@
 # ///
 """Build the browser classifier from Guitar-TECHS single notes. See README."""
 
+import copy
 import sys
 from pathlib import Path
 
@@ -150,17 +151,93 @@ def mixes(banks, count):
     return torch.from_numpy(features.astype(np.float32)), torch.from_numpy(targets)
 
 
-def train():
-    banks = np.stack([recordings(p) for p in sys.argv[1:]] + [synthetic()]).astype(
-        np.float32
-    )
-    model = nn.Sequential(
+def network():
+    return nn.Sequential(
         nn.Linear(2 * len(bins), 384),
         nn.ReLU(),
         nn.Linear(384, 256),
         nn.ReLU(),
         nn.Linear(256, 102),
     )
+
+
+def save(model):
+    if not all(torch.isfinite(p).all() for p in model.parameters()):
+        raise ValueError("Non-finite model weights")
+    with Path("src/polyphony.bin").open("wb") as out:
+        for p in model.parameters():
+            p.detach().numpy().astype("<f4").tofile(out)
+
+
+def fine_tune(base, recording, labels):
+    model = network()
+    raw = np.fromfile(base, dtype="<f4")
+    if len(raw) != sum(p.numel() for p in model.parameters()):
+        raise ValueError("Unexpected polyphony model size")
+    with torch.no_grad():
+        for p in model.parameters():
+            p.copy_(torch.from_numpy(raw[: p.numel()]).reshape(p.shape))
+            raw = raw[p.numel() :]
+
+    audio, rate = sf.read(recording, dtype="float32", always_2d=True)
+    audio = audio.mean(axis=1)
+    starts, pitches = np.loadtxt(
+        labels, delimiter=",", skiprows=1, usecols=(0, 1), ndmin=2
+    ).T
+    if not len(starts) or not np.isin(pitches, MIDIS).all():
+        raise ValueError("Expected labeled notes in the model's MIDI range")
+    if not ((starts >= 0.034) & (starts + 0.25 <= len(audio) / rate)).all():
+        raise ValueError("Missing audio around a labeled attack")
+
+    # Keep synthetic examples where a small pitch shift cannot reach the target.
+    generic = synthetic().astype(np.float32)
+    personal = generic.copy()
+    for i, midi in enumerate(MIDIS):
+        nearby = np.flatnonzero(abs(pitches - midi) <= 4)
+        if not len(nearby):
+            continue
+        ids = rng.choice(nearby, personal.shape[1])
+        ratio = 2 ** ((midi - pitches[ids] + rng.normal(0, 0.1, len(ids))) / 12)
+        offsets = rng.uniform(-0.034, 0.103, (len(ids), 1))
+        pos = (starts[ids, None] + offsets + time * ratio[:, None]) * rate
+        j = pos.astype(int)
+        if j.max() + 1 >= len(audio):
+            raise ValueError("Pitch shift exceeds available audio")
+        wave = audio[j] + (audio[j + 1] - audio[j]) * (pos - j)
+        personal[i] = spectra(wave)
+
+    # A short recording covers too little of the neck to relearn the hidden
+    # layers. Keep them fixed and preserve the old outputs on generic mixtures.
+    encoder = model[:-1].requires_grad_(False)
+    head = model[-1]
+    teacher = copy.deepcopy(head).requires_grad_(False)
+    optimizer = torch.optim.AdamW(head.parameters(), lr=0.001)
+    loss_fn = nn.BCEWithLogitsLoss()
+    for epoch in range(3):
+        x, y = mixes(personal[None], 4096)
+        other, _ = mixes(generic[None], 4096)
+        features = encoder(x)
+        generic_features = encoder(other)
+        original = teacher(generic_features).sigmoid()
+        for inputs, targets, replay, expected in zip(
+            features.split(128),
+            y.split(128),
+            generic_features.split(128),
+            original.split(128),
+        ):
+            loss = loss_fn(head(inputs), targets) + loss_fn(head(replay), expected)
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+        print(epoch + 1, "last batch loss", round(loss.item(), 5), flush=True)
+    save(model)
+
+
+def train():
+    banks = np.stack([recordings(p) for p in sys.argv[1:]] + [synthetic()]).astype(
+        np.float32
+    )
+    model = network()
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
     loss_fn = nn.BCEWithLogitsLoss()
     test_x, test_y = mixes(banks, 2048)
@@ -180,12 +257,11 @@ def train():
                 2 * (predictions * test_y).sum() / (predictions.sum() + test_y.sum())
             )
             print(epoch + 1, "synthetic frame F1", round(score.item(), 4), flush=True)
-    with Path("src/polyphony.bin").open("wb") as out:
-        for layer in model:
-            if isinstance(layer, nn.Linear):
-                layer.weight.detach().numpy().astype("<f4").tofile(out)
-                layer.bias.detach().numpy().astype("<f4").tofile(out)
+    save(model)
 
 
 if __name__ == "__main__":
-    train()
+    if sys.argv[1:2] == ["--fine-tune"]:
+        fine_tune(*sys.argv[2:])
+    else:
+        train()
