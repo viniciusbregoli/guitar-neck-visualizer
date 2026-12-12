@@ -5,6 +5,7 @@ import { AudioInput, defaultGate } from './audio.ts'
 import { GuitarSampler } from './sampler.ts'
 import { createTuner, tunerPanel } from './tuner.ts'
 import { classify, prompts, type Example } from './timbre.ts'
+import personal from './personal.json'
 import references from './references.json'
 import { createView } from './view.ts'
 import { Tracker, pitch, frets, hz, nameOf, octave, tunings, type Position } from './music.ts'
@@ -24,6 +25,7 @@ function icon(name: string) {
 }
 document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => (el.innerHTML = icon(el.dataset.icon!)))
 
+const standardExamples = [...personal, ...references]
 let tuning = tunings['E Standard']
 const view = createView(get('scene'), (p) => audition(p))
 const sampler = new GuitarSampler()
@@ -415,7 +417,8 @@ function finishPending(time: number, incoming?: number) {
   if (incoming === midi && time - since < 80) return
   pending = undefined
   const sample = time - since >= 60 ? input?.timbre(frequency) : null
-  const match = sample ? classify(sample, options, profile.length ? profile : references) : undefined
+  const defaults = tuning === tunings['E Standard'] ? standardExamples : references
+  const match = sample ? classify(sample, options, profile.length ? profile : defaults) : undefined
   showPosition(options, midi, frequency, match)
 }
 

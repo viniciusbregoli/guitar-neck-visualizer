@@ -1,6 +1,6 @@
 // Run with Node 24 and ffmpeg. See README for the Guitar-TECHS sources.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Detector, frets, hz, pitch, tunings } from '../src/music.ts'
 import { Spectrum, type Example } from '../src/timbre.ts'
 
@@ -121,12 +121,38 @@ function train(path: string) {
   return examples
 }
 
+function personal(path: string, labels: string) {
+  const data = read(path)
+  const examples: Example[] = []
+  for (const row of readFileSync(labels, 'utf8').trim().split(/\r?\n/).slice(1)) {
+    const [seconds, midi, string] = row.split(',').map(Number)
+    const start = Math.round(seconds * rate)
+    const readings: number[] = []
+    for (let ms = 70; ms <= 200; ms += 10) {
+      const end = start + (ms * rate) / 1000
+      const f = detector.detect(data.subarray(end - 2048, end), rate, -80)
+      if (f && Math.abs(pitch(f) - midi) < 0.5) readings.push(f)
+    }
+    if (readings.length < 8) throw new Error('Check pitch label at ' + seconds)
+    // A known pitch alone is useful for polyphony but cannot label a string.
+    if (string === 0) continue
+    const index = 6 - string
+    const fret = midi - standard[index]
+    if (!Number.isInteger(fret) || fret < 0 || fret > frets) throw new Error('Invalid fingering at ' + seconds)
+    const f = readings.sort((a, b) => a - b)[Math.floor(readings.length / 2)]
+    const timbre = spectrum.extract(data.subarray(start, start + Math.round(0.145 * rate)), f)
+    if (!timbre) throw new Error('Missing overtones at ' + seconds)
+    examples.push({ index, fret, ...timbre })
+  }
+  return examples
+}
+
 const [mode, ...paths] = process.argv.slice(2)
 if (mode === 'samples') samples(paths[0])
-else if (mode === 'train') {
-  const examples = paths.flatMap(train)
+else if (mode === 'train' || mode === 'personal') {
+  const examples = mode === 'personal' ? personal(paths[0], paths[1]) : paths.flatMap(train)
   writeFileSync(
-    'src/references.json',
+    mode === 'personal' ? 'src/personal.json' : 'src/references.json',
     JSON.stringify(examples, (_k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)) + '\n',
   )
-} else throw new Error('Expected samples or train followed by WAV paths')
+} else throw new Error('Expected samples, train or personal')
