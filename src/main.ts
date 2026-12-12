@@ -688,7 +688,11 @@ function commands() {
   search.oninput = filter
   search.onkeydown = (e) => {
     const first = results.querySelector('button')
-    if (e.key === 'Enter') first?.click()
+    if (e.key === 'Enter') {
+      // The command may focus a button that Enter would activate again.
+      e.preventDefault()
+      first?.click()
+    }
     if (e.key === 'ArrowDown') first?.focus()
   }
   filter()
