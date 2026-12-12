@@ -34,6 +34,25 @@ Press **Esc** to leave a selector, then **K** to hide or show the same key.
 
 Monitoring starts muted on each connection and device change. It plays the selected input through the browser's current audio output. The noise gate only affects detection. For a consistent monitoring channel, select the input your guitar is plugged into.
 
+## Guitar effects
+
+Press **E** or select **Effects** to open the pedalboard. Start with the monitor volume low. The presets boost a quiet direct signal and can sound much louder than the dry input. Use **M** to enable monitoring through headphones and turn off the interface's direct monitor to avoid hearing a second, dry guitar. Without an interface, press **D** to try the effects on the demo.
+
+The pedals run in this order. Click a pedal's name or press its number while the panel is open.
+
+| Key | Pedal | Controls |
+| --- | --- | --- |
+| 1 | Preamp | Gain, low cut and warmth |
+| 2 | Overdrive | Soft clipping with drive, tone and output level |
+| 3 | Distortion | Hard clipping with drive, tone and output level |
+| 4 | Equalizer | Bass, mid and treble at 150 Hz, 800 Hz and 3.2 kHz |
+| 5 | Delay | Echo time, feedback and mix |
+| 6 | Reverb | Stereo room decay, tone and mix |
+
+Drag up or right to increase a knob, or hold **Shift** while dragging for finer control. Use **Tab** and the arrow keys to adjust by keyboard. Double-click a knob to restore its default. **B** bypasses the whole board without losing your settings. **Esc** closes the panel and leaves the effects running.
+
+All pedals start off. Selecting a preset replaces the current settings. The browser remembers pedal settings and bypass state between sessions. **Reset all** switches the pedals off and restores their defaults. The tuner, note detection and training always use the original input.
+
 ## Playing patterns and chords
 
 Press **0** while connected to use Auto. Let strings ring as you pick the next ones. The orange marker follows the newest attack. Smaller dots mark other ringing notes. **Recent notes** reads left to right and keeps the last six attacks, including repeated picks. The numbers under a note give the string and fret. For example, **6/5** means the sixth string at fret 5.
