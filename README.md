@@ -15,6 +15,14 @@ npm run dev
 
 Open the localhost URL printed by Vite. Select **Play demo** or click a fret to hear an electric guitar recorded through an amp. Each of the 138 positions has its own recording. Alternate tunings shift the playback rate for the selected string.
 
+## Explore a key
+
+Select **Key** or press **K**, then choose a root and **Major** or **Minor** (natural minor). The seven notes appear in scale order. Dark green marks the root, and light green marks the other notes across all six strings. Press **N** for the fretboard and zoom in with **+** to see names on the dots.
+
+Changing the tuning moves the dots. The orange marker still shows the note you play, even outside the key. The key uses the scale's spelling, so a B♭ in F major appears as A♯ on the note monitor.
+
+Press **Esc** to leave a selector, then **K** to hide or show the same key.
+
 ## Play through an interface
 
 1. Plug the guitar into the instrument input and select the guitar's tuning in Fretline. The default is E standard with A4 at 440 Hz.
