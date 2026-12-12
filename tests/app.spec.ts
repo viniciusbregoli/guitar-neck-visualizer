@@ -304,6 +304,8 @@ test('shows one fingering per note during an ascending fifth-position run', asyn
 test('tracks ringing strings in pick order and identifies strummed chords', async ({ page }) => {
   const input = await recordedInput(page)
   const result = await input.evaluate(({ reset, note, step, rate, byId }) => {
+    byId('done').click()
+    byId('key').click()
     const play = (frets: number[], order: number[], gap: number) => {
       reset()
       const clip = new Float32Array(rate * 3)
@@ -320,6 +322,7 @@ test('tracks ringing strings in pick order and identifies strummed chords', asyn
         positions: chips.map((el) => el.dataset.position),
         chord: byId('chord-panel').hidden ? null : byId('chord').textContent,
         markers: document.querySelectorAll('#marker:not([hidden]), .sustained:not([hidden])').length,
+        roots: byId('key-map').querySelectorAll('.root').length,
         last: byId('label').textContent,
       }
       const silence = new Float32Array(rate)
@@ -349,7 +352,7 @@ test('tracks ringing strings in pick order and identifies strummed chords', asyn
   })
   expect(result.down).toMatchObject({ notes: [...result.up.notes].reverse(), chord: 'Am', last: 'A2' })
   expect(result.repeat.notes).toEqual(['A2', 'A2', 'A2', 'A2'])
-  expect(result.major).toMatchObject({ chord: 'G', markers: 6 })
+  expect(result.major).toMatchObject({ chord: 'G', markers: 6, roots: 12 })
   expect(result.minor.chord).toBe('Em')
 })
 
