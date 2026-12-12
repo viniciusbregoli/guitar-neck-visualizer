@@ -37,6 +37,10 @@ export class AudioInput {
     })
   }
 
+  get samples() {
+    return this.selected
+  }
+
   get count() {
     return this.channels.length
   }

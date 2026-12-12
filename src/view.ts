@@ -33,6 +33,13 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   const highlight = host.querySelector<HTMLElement>('#active-string')!
   const label = host.querySelector<HTMLElement>('#label')!
   let active: Position | undefined
+  let sustained: Position[] = []
+  const dots = Array.from({length:5}, () => {
+    const dot = document.createElement('span')
+    dot.className = 'sustained'
+    host.append(dot)
+    return dot
+  })
   const ticks = [3,5,7,9,12,15,17,19,21].map(fret => {
     const tick = document.createElement('span')
     tick.className = 'tick'
@@ -47,6 +54,17 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   function overlay() {
     marker.hidden = !active
     highlight.hidden = !active
+    host.style.setProperty('--dot', Math.max(4, Math.min(16, 0.64*unit))+'px')
+    marker.classList.toggle('grouped', sustained.length>0)
+    dots.forEach((dot,i) => {
+      const p = sustained[i]
+      dot.hidden = !p
+      if (!p) return
+      const x = centerX(p.fret)
+      const point = project(x,stringY(p.index,x),1.28)
+      dot.style.left = point.x + 'px'
+      dot.style.top = point.y + 'px'
+    })
     if (!active) return
     const end = fretX(frets)
     const start = project(0,stringY(active.index,0),1.29)
@@ -148,8 +166,9 @@ export function createView(host: HTMLElement, onPick: (position: Position) => vo
   draw()
   return {
     rotate, reset, magnify,
-    mark(position?: Position, note = '') {
-      if (position === active && marker.dataset.note === note) return
+    mark(position?: Position, note = '', others: Position[] = []) {
+      if (position === active && marker.dataset.note === note && !sustained.length && !others.length) return
+      sustained = others
       active = position
       marker.dataset.note = note
       if (zoom > 1 && active) draw()

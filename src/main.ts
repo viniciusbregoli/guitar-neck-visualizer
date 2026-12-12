@@ -1,3 +1,6 @@
+import modelUrl from './polyphony.bin?url'
+import { PluckTracker, Polyphony } from './polyphony.ts'
+import { chordName, voicing } from './chords.ts'
 import { AudioInput } from './audio.ts'
 import { GuitarSampler } from './sampler.ts'
 import { createTuner, tunerPanel } from './tuner.ts'
@@ -34,29 +37,39 @@ const riff: Position[] = [
   [3, 4],
 ].map(([index, fret]) => ({ index, fret }))
 let cursor = 4
-const history: number[] = []
+const history: { midi: number; position?: Position }[] = []
 function midiAt(p: Position) {
   return tuning[p.index] + p.fret
 }
 function showHistory() {
-  get('recent').innerHTML = Array.from({ length: 5 }, (_, i) => {
-    const n = history[i]
-    return (
-      '<span class="chip' +
-      (n && i === history.length - 1 ? ' latest' : '') +
-      '">' +
-      (n ? nameOf(n) + '<small>' + octave(n) + '</small>' : '') +
-      '</span>'
-    )
+  get('recent').innerHTML = Array.from({ length: 6 }, (_, i) => {
+    const n = history[i]?.midi
+    const p = history[i]?.position
+    const latest = n && i === history.length - 1 ? ' latest' : ''
+    const label = p
+      ? ' data-position="' +
+        (6 - p.index) +
+        '/' +
+        p.fret +
+        '" title="String ' +
+        (6 - p.index) +
+        ', fret ' +
+        p.fret +
+        '"'
+      : ''
+    const text = n ? nameOf(n) + '<small>' + octave(n) + '</small>' : ''
+    return '<span class="chip' + latest + '"' + label + '>' + text + '</span>'
   }).join('')
 }
-function render(p?: Position, midi?: number, frequency?: number) {
+function render(p?: Position, midi?: number, frequency?: number, others: Position[] = []) {
+  get('chord-panel').hidden = !others.length
+  get('pitch-panel').hidden = !!others.length
   const n = midi ? nameOf(midi) : ''
   get('note').innerHTML = midi ? n + '<small>' + octave(midi) + '</small>' : '-'
   get('string').innerHTML = p ? 6 - p.index + '<small>' + nameOf(tuning[p.index]) + '</small>' : '-'
   get('fret').textContent = p ? String(p.fret) : '-'
-  view.mark(p, midi ? n + octave(midi) : '')
-  updatePitch(midi, frequency)
+  view.mark(p, midi ? n + octave(midi) : '', others)
+  updatePitch(frequency ? midi : undefined, frequency)
 }
 function updatePitch(midi?: number, frequency?: number) {
   get('frequency').textContent = frequency ? frequency.toFixed(1) + ' Hz' : '- Hz'
@@ -65,9 +78,9 @@ function updatePitch(midi?: number, frequency?: number) {
   get('needle').hidden = !midi
   get('needle').style.left = 50 + cents + '%'
 }
-function remember(midi: number) {
-  history.push(midi)
-  if (history.length > 5) history.shift()
+function remember(midi: number, position?: Position) {
+  history.push({ midi, position })
+  if (history.length > 6) history.shift()
   showHistory()
 }
 function clear() {
@@ -82,6 +95,9 @@ let selected = riff[cursor]
 let lock = -1,
   gate = -52
 let tracker = new Tracker()
+let polyphony: Polyphony | undefined
+let plucks = new PluckTracker()
+let shape: Position[] = []
 let hand = new FingeringTracker()
 let firstFret = -1
 let connecting = false
@@ -96,7 +112,7 @@ function audio() {
 function preview(p: Position, sound = false) {
   selected = p
   const midi = midiAt(p)
-  remember(midi)
+  remember(midi, p)
   render(p, midi, hz(midi))
   if (sound) {
     get('status').textContent = ''
@@ -175,6 +191,10 @@ function rangeName(start: number) {
   return 'Frets ' + start + ' to ' + (start + 3)
 }
 function waiting() {
+  if (input && !polyphony && lock < 0) {
+    get('status').textContent = 'Only single notes available. Reconnect to retry chord detection.'
+    return
+  }
   if (firstFret >= 0) {
     get('status').textContent = rangeName(firstFret) + ' selected. Press 0 for Auto.'
     return
@@ -183,13 +203,16 @@ function waiting() {
     lock < 0
       ? profile.length
         ? 'Listening with your guitar profile.'
-        : 'Listening for a single note. Auto estimates the string and fret.'
+        : 'Pick a pattern or strum a chord. Auto estimates the fingering.'
       : 'Listening on string ' + (6 - lock) + '.'
 }
 function resetTracking() {
   hand = new FingeringTracker()
   pending = undefined
   tracker = new Tracker()
+  plucks = new PluckTracker()
+  polyphony?.reset()
+  shape = []
   render()
   waiting()
 }
@@ -314,8 +337,14 @@ function learn(frequency: number | null, time: number) {
   }
 }
 
-function showPosition(options: Position[], midi: number, frequency: number, match?: Position) {
+function showPosition(options: Position[], midi: number, frequency?: number, match?: Position) {
   const selected = hand.choose(options, match)
+  shape = selected ? [selected] : []
+  const latest = history.at(-1)
+  if (latest?.midi === midi) {
+    latest.position = selected
+    showHistory()
+  }
   const others = options
     .filter((p) => p !== selected)
     .map((p) => 'string ' + (6 - p.index) + ', fret ' + p.fret)
@@ -352,32 +381,85 @@ function finishPending(time: number, incoming?: number) {
   showPosition(options, midi, frequency, match)
 }
 
+function showGroup(active: number[], events: number[]) {
+  pending = undefined
+  const notes = active.slice()
+  let next = voicing(notes, tuning, firstFret, shape)
+  while (!next && notes.length > 1) {
+    notes.shift()
+    next = voicing(notes, tuning, firstFret, shape)
+  }
+  shape = next ?? []
+  const latest = notes.at(-1)!
+  const position = (midi: number) => shape.find((p) => midiAt(p) === midi)
+  // A later string may resolve an earlier note's ambiguous position.
+  for (const midi of notes) {
+    if (events.includes(midi)) continue
+    const recent = history.findLast((entry) => entry.midi === midi)
+    if (recent) recent.position = position(midi)
+  }
+  for (const midi of events) remember(midi, position(midi))
+  if (!events.length) showHistory()
+  const primary = position(latest)
+  render(
+    primary,
+    latest,
+    undefined,
+    shape.filter((p) => p !== primary),
+  )
+  const pitches = shape.map(midiAt)
+  get('chord').textContent = chordName(pitches) ?? pitches.length + ' notes'
+  get('tones').textContent = pitches.map((n) => nameOf(n) + octave(n)).join(' ')
+  get('status').textContent = shape.length
+    ? 'Estimated fingering · ' + shape.map((p) => 'String ' + (6 - p.index) + ', fret ' + p.fret).join(' · ')
+    : 'Outside the selected range.'
+}
+
 function onFrame(frequency: number | null, level: number, time: number) {
   get('meter').style.setProperty('--level', Math.max(0, Math.min(100, (level + 72) / 0.72)) + '%')
   get('level').textContent = Math.round(level) + ' dB'
   if (tuner) return tuner.update(frequency, time)
   if (training) return learn(frequency, time)
   const incoming = frequency ? Math.round(pitch(frequency)) : undefined
+  let last: number | undefined, midi: number | undefined
+  let picked = false
+  if (polyphony && lock < 0 && input?.samples) {
+    const before = plucks.active
+    const frame = level >= gate ? polyphony.detect(input.samples, time) : undefined
+    const events = plucks.update(frame, frequency, time, tuning[0], tuning[5] + frets)
+    const notes = plucks.active
+    if (notes.length > 1 || (before.length > 1 && notes.length && !events.length)) {
+      if (events.length || notes.length !== before.length) showGroup(notes, events)
+      return
+    }
+    last = before.at(-1)
+    midi = notes.at(-1)
+    picked = events.length > 0
+  } else {
+    last = tracker.current
+    tracker.update(frequency, time)
+    midi = tracker.current
+  }
   finishPending(time, incoming)
-  const last = tracker.current
-  tracker.update(frequency, time)
-  const midi = tracker.current
   if (!midi) {
     if (last) {
+      shape = []
       render()
       waiting()
     }
     return
   }
-  if (!frequency || incoming !== midi) return
-  if (midi !== last) {
+  if ((!frequency || incoming !== midi) && !picked) return
+  if (midi !== last || picked) {
     remember(midi)
     const options = hand.candidates(midi, tuning, lock, time, firstFret)
+    if (!frequency || incoming !== midi) return showPosition(options, midi)
     if (options.length <= 1) return showPosition(options, midi, frequency)
     pending = { options, since: time, midi, frequency }
     get('status').textContent = 'Estimating string…'
     return render(undefined, midi, frequency)
   }
+  if (!frequency) return
   if (pending) pending.frequency = frequency
   updatePitch(midi, frequency)
 }
@@ -439,6 +521,16 @@ async function connect(deviceId?: string) {
       },
     })
     const next = new AudioInput(ctx, stream)
+    if (!polyphony) {
+      try {
+        const response = await fetch(modelUrl)
+        if (!response.ok) throw new Error('Model unavailable')
+        polyphony = new Polyphony(ctx.sampleRate, new Float32Array(await response.arrayBuffer()))
+      } catch {
+        // Keep the single-note tracker available if the model failed to load.
+        polyphony = undefined
+      }
+    }
     next.gate = gate
     input?.stop()
     input = next
@@ -489,7 +581,7 @@ async function settings() {
         '<label id="volume-control"><span>Monitor volume <output id="volume-value"></output></span><input type="range" id="monitor-volume" min="0" max="100"></label>'
       : '<p>Connect your input to choose an audio interface and channel. Your audio stays in this browser.</p>') +
       '<label>Position tracking<select id="lock"></select></label>' +
-      '<p>Auto uses timbre and recent fingerings. For scales, choose a four-fret range. Play one note at a time.</p>' +
+      '<p>Auto tracks overlapping notes and chords. Choose a four-fret range for scales or lock one string for solo playing.</p>' +
       (active
         ? '<div class="row"><button class="surface" id="tune-first">Tuner</button><button class="surface" id="train"></button></div><button id="forget">Forget profile</button>'
         : '') +
