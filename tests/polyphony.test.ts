@@ -79,3 +79,50 @@ test('counts new attacks on ringing notes without logging sustain as extra pluck
   assert.deepEqual(play(48000, pattern, 200), pattern)
   assert.deepEqual(play(48000, [57], 0), [57])
 })
+
+test('follows a picked chord in both directions over a ringing bass with strong overtones', () => {
+  const pattern = [45, 52, 57, 60, 64, 60, 57, 52]
+  const rate = 48000
+  const clip = new Float32Array(rate * 3)
+  pattern.forEach((midi, i) => {
+    const start = 8192 + Math.round(rate * i * 0.32)
+    for (let j = 0; j < rate && start + j < clip.length; j++) {
+      const t = j / rate
+      const phase = 2 * Math.PI * hz(midi) * t
+      // A bright pickup can emphasize the upper harmonics over the fundamental.
+      const gain = (i === 0 ? 0.006 : 0.002) * Math.exp(-t * (i === 0 ? 1 : 3))
+      for (let h = 1; h <= 10; h++) {
+        clip[start + j] += gain * Math.sin(phase * h + 0.2 * h) * (h === 1 ? 0.2 : 2 / Math.sqrt(h))
+      }
+    }
+  })
+  const model = new Polyphony(rate, weights)
+  const detector = new Detector()
+  const tracker = new PluckTracker()
+  const events: number[] = []
+  for (let end = 8192; end <= clip.length; end += 800) {
+    const frame = clip.subarray(end - 8192, end)
+    const time = end / 48
+    const frequency = detector.detect(frame.subarray(-2048), rate, -68)
+    const analysis = detector.level >= -68 ? model.detect(frame, time) : undefined
+    events.push(...tracker.update(analysis, frequency, time, 40, 86))
+  }
+  assert.deepEqual(events, pattern)
+})
+
+test('rejects a transient octave dip when only the higher note is present', () => {
+  const model = new Polyphony(48000, weights)
+  const tracker = new PluckTracker()
+  const note = hz(60)
+  const samples = Float32Array.from({ length: 24000 }, (_, i) => {
+    const phase = (2 * Math.PI * note * i) / 48000
+    return 0.02 * (Math.sin(phase) + 0.5 * Math.sin(2 * phase) + 0.2 * Math.sin(3 * phase))
+  })
+  const events: number[] = []
+  for (let i = 0; i <= 16; i++) {
+    const time = (i * 1000) / 60
+    const frame = model.detect(samples.subarray(800 * i, 800 * i + 8192), time)
+    events.push(...tracker.update(frame, time < 110 ? note / 2 : note, time, 40, 86))
+  }
+  assert.deepEqual(events, [60])
+})
