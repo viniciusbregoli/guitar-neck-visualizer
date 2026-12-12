@@ -25,9 +25,11 @@ Open the localhost URL printed by Vite. Select **Play demo** or click a fret to 
 
 ## Reading the position
 
-A pitch can occur in several places. For example, E4 can be played on the open first string, at fret 5 of the second string, or at fret 9 of the third string. Auto shows an initial position based on the last note, favoring low frets when starting out. The display lists other possible positions.
+A pitch can occur in several places. For example, E4 can be played on the open first string, at fret 5 of the second string, or at fret 9 of the third string. Auto shows the pitch first and waits up to about 80 ms to choose one fingering. The display lists the other possible positions.
 
-For ambiguous pitches, a nearest-neighbor classifier checks the relative strength and spacing of up to 14 overtones in a 130 ms window. It compares the signal to examples from playable positions. The marker can move once the timbre estimate is available. If the best match is weak or too close to another match, the initial position stays on screen.
+For ambiguous pitches, a nearest-neighbor classifier checks the relative strength and spacing of up to 14 overtones in a 130 ms window. Auto considers the last five fingerings. When they establish a compact hand position, it takes two consistent timbre matches to move away if the note also fits that position. A pause clears this preference. Adjacent semitones must last at least 70 ms to count as new notes, which can miss very fast chromatic passages.
+
+For a scale in one position, select **Input settings > Position tracking > Frets 5 to 8** or another four-fret range. In the supported tunings, a pitch has at most one fingering in that range. The marker appears as soon as a note is accepted. A pitch outside the range still appears in history without a marker. Press **0** to return to Auto.
 
 Press **1** through **6** to lock to a known string while connected. String 1 is the thinnest and fret 0 means open. Press **0** to return to Auto. The fret calculation assumes the selected tuning and a normally fretted note. Bends, harmonics, and chords can give misleading readings.
 
