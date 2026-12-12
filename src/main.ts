@@ -9,11 +9,12 @@ import references from './references.json'
 import { createView } from './view.ts'
 import { Tracker, pitch, frets, hz, nameOf, octave, tunings, type Position } from './music.ts'
 import { FingeringTracker } from './fingering.ts'
+import { keyNotes, keyPositions, roots, type Mode } from './key.ts'
 
 const get = (id: string) => document.getElementById(id)!
 const icons = import.meta.glob<string>(
   [
-    '/node_modules/@tabler/icons/icons/outline/{waveform,keyboard,settings,cube,layout-columns,adjustments,chevron-down,hand-move,mouse,plus,minus,rotate-2,maximize,arrows-minimize,trash,x,headphones,headphones-off}.svg',
+    '/node_modules/@tabler/icons/icons/outline/{waveform,keyboard,settings,cube,layout-columns,adjustments,chevron-down,hand-move,mouse,plus,minus,rotate-2,maximize,arrows-minimize,trash,x,headphones,headphones-off,music}.svg',
     '/node_modules/@tabler/icons/icons/filled/{player-play,player-pause}.svg',
   ],
   { eager: true, query: '?raw', import: 'default' },
@@ -164,12 +165,49 @@ dialog.onclick = (e) => {
   if (e.target === dialog && !dialog.matches(':hover')) dialog.close()
 }
 
+const keyControls = get('key-controls')
+const keyRoot = get('key-root') as HTMLSelectElement
+const keyMode = get('key-mode') as HTMLSelectElement
+function updateKey() {
+  if (keyControls.hidden) return
+  const notes = keyNotes(keyRoot.selectedIndex, keyMode.value as Mode)
+  get('key-notes').replaceChildren(...notes.map(({ name }) => {
+    const chip = document.createElement('span')
+    chip.textContent = name
+    return chip
+  }))
+  view.setKey(keyPositions(notes, tuning))
+}
+function updateRoots() {
+  const root = Math.max(0, keyRoot.selectedIndex)
+  keyRoot.replaceChildren(...roots[keyMode.value as Mode].map((name) => new Option(name)))
+  keyRoot.selectedIndex = root
+  updateKey()
+}
+keyRoot.onchange = updateKey
+keyMode.onchange = updateRoots
+updateRoots()
+function toggleKey() {
+  keyControls.hidden = !keyControls.hidden
+  get('key').setAttribute('aria-pressed', String(!keyControls.hidden))
+  if (keyControls.hidden) view.setKey([])
+  else updateKey()
+  get('key').focus()
+}
+keyControls.onkeydown = (e) => {
+  if (e.key === 'Escape') {
+    e.stopPropagation()
+    get('key').focus()
+  }
+}
+
 const tuningSelect = get('tuning') as HTMLSelectElement
 for (const name of Object.keys(tunings)) tuningSelect.add(new Option(name, name))
 tuningSelect.onchange = () => {
   const name = tuningSelect.value as keyof typeof tunings
   tuning = tunings[name]
   get('tuning-name').textContent = name
+  updateKey()
   clear()
   if (input) loadProfile()
   else preview(selected)
@@ -692,6 +730,7 @@ const actions = [
   { id: 'tuner', key: 't', name: 'Open guitar tuner', run: openTuner },
   { id: 'full', key: 'g', name: 'Full guitar', run: () => setView(false) },
   { id: 'neck', key: 'n', name: 'Fretboard', run: () => setView(true) },
+  { id: 'key', key: 'k', name: 'Toggle key notes', run: toggleKey },
   { id: 'expand', key: 'f', name: 'Toggle expanded view', run: expand },
   { id: 'reset', key: 'r', name: 'Reset view', run: () => view.reset() },
   { id: 'plus', key: '+', name: 'Zoom in', run: () => view.magnify(1) },
@@ -741,7 +780,11 @@ function commands() {
   search.oninput = filter
   search.onkeydown = (e) => {
     const first = results.querySelector('button')
-    if (e.key === 'Enter') first?.click()
+    if (e.key === 'Enter') {
+      // The command may focus a button that Enter would activate again.
+      e.preventDefault()
+      first?.click()
+    }
     if (e.key === 'ArrowDown') first?.focus()
   }
   filter()
@@ -783,6 +826,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (key === 'escape') {
     if (document.body.classList.contains('expanded')) expand()
+    else if (!keyControls.hidden) toggleKey()
     else view.reset()
     return
   }

@@ -25,10 +25,22 @@
           <button id="full" aria-pressed="true"><i data-icon="cube"></i>Full guitar</button>
           <button id="neck" aria-pressed="false"><i data-icon="layout-columns"></i>Fretboard</button>
         </div>
+        <div class="group key">
+          <button id="key" aria-pressed="false" aria-controls="key-controls" title="Toggle key notes (K)"><i data-icon="music"></i>Key</button>
+          <div id="key-controls" hidden>
+            <select id="key-root" aria-label="Key root"></select>
+            <select id="key-mode" aria-label="Key mode">
+              <option value="major">Major</option>
+              <option value="minor">Minor</option>
+            </select>
+            <output id="key-notes" aria-label="Notes in key"></output>
+          </div>
+        </div>
         <label class="tuning"><i data-icon="adjustments"></i><span id="tuning-name">E Standard</span><i data-icon="chevron-down"></i><select id="tuning" aria-label="Tuning"></select></label>
       </div>
       <div id="scene" role="img" aria-label="3D black and white electric guitar. Use arrow keys to rotate and plus or minus to zoom.">
         <div id="active-string" hidden></div>
+        <div id="key-map" aria-hidden="true"></div>
         <div id="marker" hidden><span id="label"></span></div>
       </div>
       <div class="row lower">
