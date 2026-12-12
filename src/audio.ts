@@ -1,6 +1,8 @@
 import { Detector } from './music.ts'
 import { Spectrum } from './timbre.ts'
 
+export const defaultGate = -68
+
 export class AudioInput {
   private source: MediaStreamAudioSourceNode
   private channels: { analyser: AnalyserNode; data: Float32Array<ArrayBuffer>; send: GainNode }[]
@@ -11,7 +13,7 @@ export class AudioInput {
   private pitchWindow: number
   private raf = 0
   channel = -1
-  gate = -52
+  gate = defaultGate
 
   constructor(
     context: AudioContext,

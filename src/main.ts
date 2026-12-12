@@ -1,7 +1,7 @@
 import modelUrl from './polyphony.bin?url'
 import { PluckTracker, Polyphony } from './polyphony.ts'
 import { chordName, voicing } from './chords.ts'
-import { AudioInput } from './audio.ts'
+import { AudioInput, defaultGate } from './audio.ts'
 import { GuitarSampler } from './sampler.ts'
 import { createTuner, tunerPanel } from './tuner.ts'
 import { classify, prompts, type Example } from './timbre.ts'
@@ -94,7 +94,7 @@ let context: AudioContext | undefined
 let timer: number | undefined
 let selected = riff[cursor]
 let lock = -1,
-  gate = -52
+  gate = defaultGate
 let tracker = new Tracker()
 let polyphony: Polyphony | undefined
 let plucks = new PluckTracker()
