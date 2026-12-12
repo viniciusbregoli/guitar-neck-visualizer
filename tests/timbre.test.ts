@@ -57,6 +57,17 @@ test('abstains on weak spectra, missing candidates, tied scores and locked strin
   assert.equal(classify(sample, positions(57, strings, 2), references), undefined)
 })
 
+test('distinguishes open and fretted E4 examples after a small change in tone', () => {
+  const personal: Example[] = JSON.parse(readFileSync(new URL('../src/personal.json', import.meta.url), 'utf8'))
+  const options = positions(64, strings)
+  for (const position of [{ index: 5, fret: 0 }, { index: 4, fret: 5 }]) {
+    const ref = personal.find((p) => p.index === position.index && p.fret === position.fret)
+    assert.ok(ref)
+    const sample = { stretch: ref.stretch, harmonics: ref.harmonics.map((db, i) => db - i * 0.2) }
+    assert.deepEqual(classify(sample, options, [...personal, ...references]), position)
+  }
+})
+
 test('both real guitars cover the neck and generalize beyond calibration frets', () => {
   assert.equal(references.length, 276)
   for (const player of [references.slice(0, 138), references.slice(138)]) {
